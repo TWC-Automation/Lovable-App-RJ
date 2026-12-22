@@ -79,3 +79,4 @@ jobs:
           --only functions:${{ env.CODEBASE }}:${{ env.FUNCTION_ID }},hosting:${{ env.HOSTING_TARGET }}
           --project=${{ env.GCP_PROJECT }}
           --non-interactive
+          --force
