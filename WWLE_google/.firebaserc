@@ -1,11 +1,17 @@
 {
   "projects": {
-    "dev": "automation-dev-596d2"
+    "dev": "automation-dev-596d2",
+    "prod": "automation-prod-8eed4"
   },
   "targets": {
     "automation-dev-596d2": {
       "hosting": {
         "dev-wwle": ["dev-wwle-initiatives"]
+      }
+    },
+    "automation-prod-8eed4": {
+      "hosting": {
+        "prod-wwle": ["wwle-initiatives"]
       }
     }
   }
