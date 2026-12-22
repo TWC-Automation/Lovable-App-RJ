@@ -1,0 +1,12 @@
+{
+  "projects": {
+    "dev": "automation-dev-596d2"
+  },
+  "targets": {
+    "automation-dev-596d2": {
+      "hosting": {
+        "dev-wwle": ["dev-wwle-initiatives"]
+      }
+    }
+  }
+}

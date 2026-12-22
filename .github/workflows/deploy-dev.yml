@@ -1,0 +1,107 @@
+name: Build and Deploy WWLE Initiatives (Dev)
+
+# Deploys ONLY this app: its own Artifact Registry repo, its own Cloud Run service
+# (wwle-initiatives) and its own Hosting site (dev-wwle-initiatives). It never deploys
+# Functions, database rules or storage rules, so other apps in the shared project are
+# not touched.
+on:
+  push:
+    branches: [dev, Dev]
+    paths:
+      - 'WWLE_google/**'
+      - '.github/workflows/deploy-dev.yml'
+  workflow_dispatch:
+
+env:
+  GCP_PROJECT: automation-dev-596d2
+  REGION: us-central1
+  AR_REPO: wwle-initiatives
+  SERVICE: wwle-initiatives
+  HOSTING_SITE: dev-wwle-initiatives
+  # Cloud Run runtime identity (must be able to read the secrets below, use the RTDB
+  # and write to the bucket). Default compute service account of automation-dev-596d2.
+  RUNTIME_SERVICE_ACCOUNT: 1066723733091-compute@developer.gserviceaccount.com
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment: Dev
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: google-github-actions/auth@v2
+        with:
+          credentials_json: ${{ secrets.SERVICE_ACCOUNT_JSON_KEY }}
+
+      - uses: google-github-actions/setup-gcloud@v2
+        with:
+          project_id: ${{ env.GCP_PROJECT }}
+
+      - name: Configure Docker for Artifact Registry
+        run: gcloud auth configure-docker ${{ env.REGION }}-docker.pkg.dev --quiet
+
+      - name: Ensure Artifact Registry repo exists
+        run: |
+          gcloud artifacts repositories describe ${{ env.AR_REPO }} \
+            --location=${{ env.REGION }} --project=${{ env.GCP_PROJECT }} \
+          || gcloud artifacts repositories create ${{ env.AR_REPO }} \
+            --repository-format=docker --location=${{ env.REGION }} \
+            --project=${{ env.GCP_PROJECT }} \
+            --description="WWLE Initiatives container images"
+
+      - name: Build and push image
+        working-directory: WWLE_google
+        env:
+          IMAGE: ${{ env.REGION }}-docker.pkg.dev/${{ env.GCP_PROJECT }}/${{ env.AR_REPO }}/app
+        run: |
+          docker build -t "$IMAGE:${{ github.sha }}" -t "$IMAGE:latest" .
+          docker push "$IMAGE:${{ github.sha }}"
+          docker push "$IMAGE:latest"
+
+      # Secrets come from Secret Manager (already created; the runtime service account
+      # needs roles/secretmanager.secretAccessor on each). They are injected as env vars
+      # with the same names; a rotated value needs a new revision (re-run this workflow).
+      #
+      # max-instances=1: the RTDB data layer serializes transactions inside one process,
+      # so a single instance keeps quarter lock/revert consistent.
+      - name: Deploy to Cloud Run
+        env:
+          # Microsoft SSO access rules (plain config, lists separated by ';').
+          # Every Microsoft sign-in is an admin, and any e-mail domain is allowed (the Azure app
+          # decides who can sign in). Set SSO_ALLOWED_DOMAINS to restrict domains again.
+          SSO_ALLOWED_DOMAINS: ''
+          SSO_ADMIN_EMAILS: ''
+        run: |
+          ENV_VARS="GOOGLE_CLOUD_PROJECT=${{ env.GCP_PROJECT }}"
+          if [ -n "$SSO_ALLOWED_DOMAINS" ]; then ENV_VARS="$ENV_VARS,SSO_ALLOWED_DOMAINS=$SSO_ALLOWED_DOMAINS"; fi
+          if [ -n "$SSO_ADMIN_EMAILS" ]; then ENV_VARS="$ENV_VARS,SSO_ADMIN_EMAILS=$SSO_ADMIN_EMAILS"; fi
+          gcloud run deploy ${{ env.SERVICE }} \
+            --project=${{ env.GCP_PROJECT }} \
+            --region=${{ env.REGION }} \
+            --image=${{ env.REGION }}-docker.pkg.dev/${{ env.GCP_PROJECT }}/${{ env.AR_REPO }}/app:${{ github.sha }} \
+            --service-account=${{ env.RUNTIME_SERVICE_ACCOUNT }} \
+            --platform=managed \
+            --allow-unauthenticated \
+            --memory=1Gi \
+            --cpu=1 \
+            --cpu-boost \
+            --min-instances=0 \
+            --max-instances=1 \
+            --timeout=300 \
+            --set-secrets="AR_LLM_KEY=AR_LLM_KEY:latest,WWLE_Session_Secret=WWLE_Session_Secret:latest,FIREBASE_DATABASE_URL=FIREBASE_DATABASE_URL:latest,FIREBASE_STORAGE_BUCKET=FIREBASE_STORAGE_BUCKET:latest" \
+            --set-env-vars="$ENV_VARS"
+
+      - name: Report service URL
+        run: |
+          echo "Cloud Run URL: $(gcloud run services describe ${{ env.SERVICE }} \
+            --project=${{ env.GCP_PROJECT }} --region=${{ env.REGION }} \
+            --format='value(status.url)')"
+
+      # Hosting only fronts the Cloud Run service (custom URL); it deploys just this site.
+      - name: Deploy Firebase Hosting (this site only)
+        working-directory: WWLE_google
+        run: >-
+          npx --yes firebase-tools@15.34.2 deploy
+          --only hosting:dev-wwle
+          --project=${{ env.GCP_PROJECT }}
+          --non-interactive
