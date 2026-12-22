@@ -10,6 +10,17 @@
           "run": { "serviceId": "wwle-initiatives", "region": "us-central1" }
         }
       ]
+    },
+    {
+      "target": "prod-wwle",
+      "public": "public",
+      "ignore": ["firebase.json", "**/.*", "**/node_modules/**"],
+      "rewrites": [
+        {
+          "source": "**",
+          "run": { "serviceId": "wwle-initiatives", "region": "us-central1" }
+        }
+      ]
     }
   ]
 }
