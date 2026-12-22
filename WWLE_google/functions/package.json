@@ -1,0 +1,12 @@
+{
+  "name": "wwle-initiatives-function",
+  "private": true,
+  "description": "Cloud Function wrapper around the WWLE Initiatives TanStack Start server (built into ./server by CI)",
+  "main": "index.js",
+  "engines": { "node": "22" },
+  "dependencies": {
+    "@google/genai": "3.8.0",
+    "firebase-admin": "14.6.0",
+    "firebase-functions": "^7.4.1"
+  }
+}

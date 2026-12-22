@@ -1,12 +1,15 @@
 name: Build and Deploy WWLE Initiatives (Prod)
 
-# Triggered on push to main (a PR merge into main is itself a push). Deploys ONLY this
-# app: its own Artifact Registry repo, its own Cloud Run service (wwle-initiatives) and
-# its own Hosting site (wwle-initiatives). It never deploys Functions, database rules or
-# storage rules, so other apps in the shared prod project are not touched.
+# Deploys ONLY this app, as a 2nd-gen Cloud Function plus its own Hosting site:
+#   - function  wwle_initiatives_app  in codebase  wwle_initiatives  (unique names, so no
+#     other app's function in the shared project is touched; the deploy is filtered with
+#     --only functions:wwle_initiatives:wwle_initiatives_app and never uses --force)
+#   - Hosting target prod-wwle (site wwle-initiatives), which rewrites to that function
+# It never deploys database rules or storage rules.
 #
-# ONE-TIME SETUP in automation-prod-8eed4 before the first run: see "Prod setup" in
-# WWLE_google/DEPLOY.md (secrets, Realtime Database, bucket, Microsoft sign-in).
+# Triggered on push to main (a PR merge into main is itself a push). One-time prod setup
+# is listed in WWLE_google/DEPLOY.md.
+
 on:
   push:
     branches: [main]
@@ -17,10 +20,9 @@ on:
 
 env:
   GCP_PROJECT: automation-prod-8eed4
-  REGION: us-central1
-  AR_REPO: wwle-initiatives
-  SERVICE: wwle-initiatives
-  HOSTING_SITE: wwle-initiatives
+  FUNCTION_ID: wwle_initiatives_app
+  CODEBASE: wwle_initiatives
+  HOSTING_TARGET: prod-wwle
 
 jobs:
   deploy:
@@ -29,79 +31,51 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: WWLE_google/package-lock.json
+
+      # Credentials for the Firebase CLI (sets GOOGLE_APPLICATION_CREDENTIALS).
       - uses: google-github-actions/auth@v2
         with:
           credentials_json: ${{ secrets.SERVICE_ACCOUNT_JSON_KEY }}
 
-      - uses: google-github-actions/setup-gcloud@v2
-        with:
-          project_id: ${{ env.GCP_PROJECT }}
-
-      - name: Configure Docker for Artifact Registry
-        run: gcloud auth configure-docker ${{ env.REGION }}-docker.pkg.dev --quiet
-
-      - name: Ensure Artifact Registry repo exists
-        run: |
-          gcloud artifacts repositories describe ${{ env.AR_REPO }} \
-            --location=${{ env.REGION }} --project=${{ env.GCP_PROJECT }} \
-          || gcloud artifacts repositories create ${{ env.AR_REPO }} \
-            --repository-format=docker --location=${{ env.REGION }} \
-            --project=${{ env.GCP_PROJECT }} \
-            --description="WWLE Initiatives container images"
-
-      - name: Build and push image
+      # The app is a Nitro Node server. The Cloud Function (functions/index.js) starts the
+      # built server and forwards requests to it; static files are served by Hosting from
+      # .output/public.
+      - name: Build the app
         working-directory: WWLE_google
         env:
-          IMAGE: ${{ env.REGION }}-docker.pkg.dev/${{ env.GCP_PROJECT }}/${{ env.AR_REPO }}/app
+          NITRO_PRESET: node-server
         run: |
-          docker build -t "$IMAGE:${{ github.sha }}" -t "$IMAGE:latest" .
-          docker push "$IMAGE:${{ github.sha }}"
-          docker push "$IMAGE:latest"
+          npm ci
+          npm run build
 
-      # Secrets come from Secret Manager in the PROD project (create them once; the Cloud Run
-      # runtime service account, which is the prod default compute account because no
-      # --service-account is set, needs roles/secretmanager.secretAccessor on each). They are injected as env vars
-      # with the same names; a rotated value needs a new revision (re-run this workflow).
+      # Copy the server bundle into the function. Its traced node_modules are dropped on
+      # purpose: functions/package.json lists firebase-admin and @google/genai, and Cloud
+      # Build installs them (the Firebase CLI never uploads node_modules).
+      - name: Prepare the function
+        working-directory: WWLE_google
+        run: |
+          rm -rf functions/server
+          cp -r .output/server functions/server
+          rm -rf functions/server/node_modules
+          npm ci --prefix functions
+
+      # Secrets (AR_LLM_KEY, WWLE_Session_Secret, FIREBASE_DATABASE_URL,
+      # FIREBASE_STORAGE_BUCKET) are NOT bound at deploy time: the app reads them from
+      # Secret Manager at runtime with the function's service account (the default compute
+      # account, which needs roles/secretmanager.secretAccessor). A rotated secret is picked
+      # up when an instance restarts.
       #
-      # max-instances=1: the RTDB data layer serializes transactions inside one process,
-      # so a single instance keeps quarter lock/revert consistent.
-      - name: Deploy to Cloud Run
-        env:
-          # Microsoft SSO access rules (plain config, lists separated by ';').
-          # Every Microsoft sign-in is an admin, and any e-mail domain is allowed (the Azure app
-          # decides who can sign in). Set SSO_ALLOWED_DOMAINS to restrict domains again.
-          SSO_ALLOWED_DOMAINS: ''
-          SSO_ADMIN_EMAILS: ''
-        run: |
-          ENV_VARS="GOOGLE_CLOUD_PROJECT=${{ env.GCP_PROJECT }}"
-          if [ -n "$SSO_ALLOWED_DOMAINS" ]; then ENV_VARS="$ENV_VARS,SSO_ALLOWED_DOMAINS=$SSO_ALLOWED_DOMAINS"; fi
-          if [ -n "$SSO_ADMIN_EMAILS" ]; then ENV_VARS="$ENV_VARS,SSO_ADMIN_EMAILS=$SSO_ADMIN_EMAILS"; fi
-          gcloud run deploy ${{ env.SERVICE }} \
-            --project=${{ env.GCP_PROJECT }} \
-            --region=${{ env.REGION }} \
-            --image=${{ env.REGION }}-docker.pkg.dev/${{ env.GCP_PROJECT }}/${{ env.AR_REPO }}/app:${{ github.sha }} \
-            --platform=managed \
-            --allow-unauthenticated \
-            --memory=1Gi \
-            --cpu=1 \
-            --cpu-boost \
-            --min-instances=0 \
-            --max-instances=1 \
-            --timeout=300 \
-            --set-secrets="AR_LLM_KEY=AR_LLM_KEY:latest,WWLE_Session_Secret=WWLE_Session_Secret:latest,FIREBASE_DATABASE_URL=FIREBASE_DATABASE_URL:latest,FIREBASE_STORAGE_BUCKET=FIREBASE_STORAGE_BUCKET:latest" \
-            --set-env-vars="$ENV_VARS"
-
-      - name: Report service URL
-        run: |
-          echo "Cloud Run URL: $(gcloud run services describe ${{ env.SERVICE }} \
-            --project=${{ env.GCP_PROJECT }} --region=${{ env.REGION }} \
-            --format='value(status.url)')"
-
-      # Hosting only fronts the Cloud Run service (custom URL); it deploys just this site.
-      - name: Deploy Firebase Hosting (this site only)
+      # max instances = 1 (set in functions/index.js): the RTDB data layer serializes
+      # transactions inside one process, so one instance keeps quarter lock/revert consistent.
+      - name: Deploy function and Hosting (this app only)
         working-directory: WWLE_google
         run: >-
           npx --yes firebase-tools@15.34.2 deploy
-          --only hosting:prod-wwle
+          --only functions:${{ env.CODEBASE }}:${{ env.FUNCTION_ID }},hosting:${{ env.HOSTING_TARGET }}
           --project=${{ env.GCP_PROJECT }}
           --non-interactive
