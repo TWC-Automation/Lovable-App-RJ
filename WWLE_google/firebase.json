@@ -1,24 +1,40 @@
 {
+  "functions": [
+    {
+      "source": "functions",
+      "codebase": "wwle_initiatives",
+      "runtime": "nodejs22",
+      "ignore": ["node_modules", ".git", "firebase-debug.log", "firebase-debug.*.log", "*.local"]
+    }
+  ],
   "hosting": [
     {
       "target": "dev-wwle",
-      "public": "public",
+      "public": ".output/public",
       "ignore": ["firebase.json", "**/.*", "**/node_modules/**"],
       "rewrites": [
         {
           "source": "**",
-          "run": { "serviceId": "wwle-initiatives", "region": "us-central1" }
+          "function": {
+            "functionId": "wwle_initiatives_app",
+            "region": "us-central1",
+            "codebase": "wwle_initiatives"
+          }
         }
       ]
     },
     {
       "target": "prod-wwle",
-      "public": "public",
+      "public": ".output/public",
       "ignore": ["firebase.json", "**/.*", "**/node_modules/**"],
       "rewrites": [
         {
           "source": "**",
-          "run": { "serviceId": "wwle-initiatives", "region": "us-central1" }
+          "function": {
+            "functionId": "wwle_initiatives_app",
+            "region": "us-central1",
+            "codebase": "wwle_initiatives"
+          }
         }
       ]
     }
