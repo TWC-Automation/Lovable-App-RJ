@@ -1,10 +1,8 @@
-// Server only. Shared-password sign-in with signed session tokens.
+// Server only. Signed session tokens for Microsoft SSO sign-ins.
 //
-// Two passwords live in Secret Manager: WWLE_Member_Password (normal users) and
-// WWLE_Admin_Password (Site Admins). A correct password yields a token signed with
-// WWLE_Session_Secret (HMAC-SHA256). The token carries the display name, role and
-// expiry; nothing is stored server-side. Rotating WWLE_Session_Secret signs
-// everyone out.
+// After SSO succeeds the server mints a token signed with WWLE_Session_Secret
+// (HMAC-SHA256). The token carries the display name, role and expiry; nothing is stored
+// server-side. Rotating WWLE_Session_Secret signs everyone out.
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { getSecret } from "./secrets.server";
 
@@ -71,18 +69,7 @@ export async function verifySessionToken(token: string): Promise<Session | null>
   }
 }
 
-/** Which role does this password grant? null when it matches neither. */
-export async function roleForPassword(password: string): Promise<SessionRole | null> {
-  const [admin, member] = await Promise.all([
-    getSecret("WWLE_Admin_Password"),
-    getSecret("WWLE_Member_Password"),
-  ]);
-  if (safeEqual(password, admin)) return "admin";
-  if (safeEqual(password, member)) return "member";
-  return null;
-}
-
-// Slow down password guessing: per-process attempt counter per key.
+// Slow down sign-in guessing: per-process attempt counter per key.
 const attempts = new Map<string, { count: number; resetAt: number }>();
 const MAX_ATTEMPTS = 8;
 const WINDOW_MS = 10 * 60 * 1000;

@@ -1,4 +1,4 @@
-// Browser session for the shared-password sign-in. The server returns a signed
+// Browser session for the Microsoft SSO sign-in. The server returns a signed
 // token (see session.server.ts); it is kept in localStorage and sent as
 // `Authorization: Bearer` on every server call. File URLs use `?t=<token>`
 // because <img> tags cannot send headers.

@@ -2,40 +2,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { getRequest } from "@tanstack/react-start/server";
 import { z } from "zod";
 
-// Sign-in is the one server function that does NOT require a session.
-export const signIn = createServerFn({ method: "POST" })
-  .inputValidator((input: unknown) =>
-    z
-      .object({
-        name: z.string().trim().min(1, "Enter your name").max(120),
-        password: z.string().min(1).max(200),
-      })
-      .parse(input),
-  )
-  .handler(async ({ data }) => {
-    const {
-      roleForPassword,
-      checkAttemptAllowed,
-      recordFailedAttempt,
-      clearAttempts,
-    } = await import("@/integrations/firebase/session.server");
-
-    const ip =
-      getRequest()?.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "unknown";
-    const key = `${ip}`;
-    if (!checkAttemptAllowed(key)) {
-      throw new Error("Too many attempts. Try again in a few minutes.");
-    }
-
-    const role = await roleForPassword(data.password);
-    if (!role) {
-      recordFailedAttempt(key);
-      throw new Error("Invalid password.");
-    }
-    clearAttempts(key);
-
-    return startSession(data.name, role);
-  });
+// Sign-in (Microsoft SSO below) is the one server function that does NOT require a session.
 
 /** Mints the app session for an authenticated identity and records the role row. */
 async function startSession(name: string, role: "admin" | "member") {

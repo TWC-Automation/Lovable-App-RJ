@@ -67,11 +67,10 @@ jobs:
       - name: Deploy to Cloud Run
         env:
           # Microsoft SSO access rules (plain config, lists separated by ';').
-          # Empty domains = defaults: allowed domains wonderful.com / .com.mx / .company / .net,
-          # and the six listed people are SSO admins (everyone else is a member; the admin
-          # password still works).
+          # Every Microsoft sign-in is an admin, and any e-mail domain is allowed (the Azure app
+          # decides who can sign in). Set SSO_ALLOWED_DOMAINS to restrict domains again.
           SSO_ALLOWED_DOMAINS: ''
-          SSO_ADMIN_EMAILS: 'satya.k@wonderful.com;lohitha.veerapaneni@wonderful.com;gaurav.raj@wonderful.com;dushan.garg@wonderful.com;robert.booth@wonderful.com;nikhil.naga@wonderful.com'
+          SSO_ADMIN_EMAILS: ''
         run: |
           ENV_VARS="GOOGLE_CLOUD_PROJECT=${{ env.GCP_PROJECT }}"
           if [ -n "$SSO_ALLOWED_DOMAINS" ]; then ENV_VARS="$ENV_VARS,SSO_ALLOWED_DOMAINS=$SSO_ALLOWED_DOMAINS"; fi
@@ -89,7 +88,7 @@ jobs:
             --min-instances=0 \
             --max-instances=1 \
             --timeout=300 \
-            --set-secrets="AR_LLM_KEY=AR_LLM_KEY:latest,WWLE_Member_Password=WWLE_Member_Password:latest,WWLE_Admin_Password=WWLE_Admin_Password:latest,WWLE_Session_Secret=WWLE_Session_Secret:latest,FIREBASE_DATABASE_URL=FIREBASE_DATABASE_URL:latest,FIREBASE_STORAGE_BUCKET=FIREBASE_STORAGE_BUCKET:latest" \
+            --set-secrets="AR_LLM_KEY=AR_LLM_KEY:latest,WWLE_Session_Secret=WWLE_Session_Secret:latest,FIREBASE_DATABASE_URL=FIREBASE_DATABASE_URL:latest,FIREBASE_STORAGE_BUCKET=FIREBASE_STORAGE_BUCKET:latest" \
             --set-env-vars="$ENV_VARS"
 
       - name: Report service URL

@@ -11,16 +11,16 @@ owns only its own names and never deploys rules, functions or other sites.
 | Database | RTDB, path `/wwle/...` in the shared instance (`FIREBASE_DATABASE_URL`) |
 | Files | shared bucket (`FIREBASE_STORAGE_BUCKET`), folder `wwle/` |
 | AI | Gemini via API key (`AR_LLM_KEY`), text `gemini-3.8-flash`, image `gemini-nano-banana-3` (auto-fallback to `gemini-3.5-flash-lite` / `gemini-nano-banana-2.1` if a model is unavailable; override with `AI_MODEL_<TASK>` / `AI_MODEL_<TASK>_FALLBACK`) |
-| Sign-in | shared passwords, no per-user accounts |
+| Sign-in | Microsoft SSO only (every signed-in user is an admin) |
 
 ## Secret Manager secrets (injected as env vars with the same names)
 
-`AR_LLM_KEY`, `WWLE_Member_Password`, `WWLE_Admin_Password`, `WWLE_Session_Secret`,
+`AR_LLM_KEY`, `WWLE_Session_Secret`,
 `FIREBASE_DATABASE_URL`, `FIREBASE_STORAGE_BUCKET`.
 The Cloud Run runtime service account needs `roles/secretmanager.secretAccessor` on each,
 access to the RTDB, and `roles/storage.objectAdmin` on the bucket.
-Passwords give roles: member password = normal user, admin password = Site Admin. Users type
-a name at sign-in (shown as "last updated by"). A rotated secret needs a new revision.
+Everyone who signs in with Microsoft is an admin; their email is shown as "last updated by".
+SSO_ALLOWED_DOMAINS (optional) restricts email domains. A rotated secret needs a new revision.
 
 ## CI (`.github/workflows/deploy-dev.yml`)
 
@@ -45,7 +45,7 @@ built-in brand-green gradients and the favicon is an inline SVG, so no other ima
 
 ## Local
 
-`npm ci && USE_MEMORY_DB=1 WWLE_Member_Password=x WWLE_Admin_Password=y WWLE_Session_Secret=<32+ chars> npm run dev`
+`npm ci && USE_MEMORY_DB=1 WWLE_Session_Secret=<32+ chars> npm run dev`
 (file upload and AI need the real bucket and key).
 
 ## Microsoft SSO (same pattern as the Wonderful AI website)

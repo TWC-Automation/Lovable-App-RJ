@@ -2,10 +2,10 @@ import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { BrandLogo } from "@/components/brand/BrandLogo";
 import { currentUser, saveSession } from "@/integrations/firebase/client";
-import { signIn, signInWithSso } from "@/lib/auth.functions";
+import { signInWithSso } from "@/lib/auth.functions";
 import { loadSsoConfig, microsoftIdToken, SsoCancelled } from "@/integrations/firebase/ssoBrowser";
 import { toast } from "sonner";
-import { Eye, EyeOff, Loader2 } from "lucide-react";
+import { Loader2 } from "lucide-react";
 
 export const Route = createFileRoute("/auth")({
   head: () => ({
@@ -32,19 +32,19 @@ function FullScreenLoader({ label }: { label: string }) {
 
 function AuthPage() {
   const navigate = useNavigate();
-  const [name, setName] = useState("");
-  const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
-  const [showPassword, setShowPassword] = useState(false);
   // The Microsoft button appears once Hosting's Firebase web config has loaded.
   const [ssoConfigured, setSsoConfigured] = useState(false);
+  const [ssoChecked, setSsoChecked] = useState(false);
   // True from a successful sign-in until the home page has taken over, and while
   // an existing session is being checked, so the form never lingers on screen.
   const [redirecting, setRedirecting] = useState(false);
   const [checking, setChecking] = useState(true);
 
   useEffect(() => {
-    void loadSsoConfig().then((c) => setSsoConfigured(Boolean(c)));
+    void loadSsoConfig()
+      .then((c) => setSsoConfigured(Boolean(c)))
+      .finally(() => setSsoChecked(true));
   }, []);
 
   useEffect(() => {
@@ -79,120 +79,50 @@ function AuthPage() {
     }
   };
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (busy) return;
-    setBusy(true);
-    try {
-      const res = await signIn({ data: { name, password } });
-      finishSignIn(res);
-    } catch (err) {
-      toast.error(err instanceof Error && err.message ? err.message : "Authentication failed");
-    } finally {
-      setBusy(false);
-    }
-  };
-
   if (redirecting || checking) {
     return <FullScreenLoader label={redirecting ? "Signing you in…" : "Loading…"} />;
   }
 
   return (
     <div className="flex min-h-screen items-center justify-center bg-hero-gradient px-6 py-6">
-      <div className="w-full max-w-4xl">
-        <div className="grid overflow-hidden rounded-xl border border-border bg-card shadow-elevated md:grid-cols-2">
-          {/* Left: brand + Microsoft */}
-          <div className="flex flex-col justify-center border-b border-border p-8 md:border-b-0 md:border-r">
-            <BrandLogo variant="stacked" height={30} className="self-start" />
-            <p className="kicker mt-8">Wonderful Way Level Enterprise (WW LE)</p>
-            <h1 className="mt-2 text-2xl font-black tracking-tight text-foreground">
-              Sign in to continue
-            </h1>
-            <p className="mt-2 text-sm text-muted-foreground">
-              {ssoConfigured
-                ? "Use your Microsoft work account, or the access password you were given."
-                : "Enter your name and the access password you were given."}
-            </p>
+      <div className="w-full max-w-md">
+        <div className="overflow-hidden rounded-xl border border-border bg-card p-8 shadow-elevated">
+          <BrandLogo variant="stacked" height={30} className="self-start" />
+          <p className="kicker mt-8">Wonderful Way Level Enterprise (WW LE)</p>
+          <h1 className="mt-2 text-2xl font-black tracking-tight text-foreground">
+            Sign in to continue
+          </h1>
+          <p className="mt-2 text-sm text-muted-foreground">
+            Use your Microsoft work account.
+          </p>
 
-            {ssoConfigured && (
-              <button
-                type="button"
-                onClick={handleMicrosoft}
-                disabled={busy}
-                className="mt-6 flex w-full items-center justify-center gap-3 rounded-md border border-input bg-background px-4 py-2.5 text-sm font-bold text-foreground transition hover:bg-muted disabled:opacity-60"
-              >
-                {busy ? (
-                  <Loader2 className="h-[18px] w-[18px] animate-spin" aria-hidden="true" />
-                ) : (
-                  <svg width="18" height="18" viewBox="0 0 21 21" aria-hidden="true">
-                    <rect x="1" y="1" width="9" height="9" fill="#f25022" />
-                    <rect x="11" y="1" width="9" height="9" fill="#7fba00" />
-                    <rect x="1" y="11" width="9" height="9" fill="#00a4ef" />
-                    <rect x="11" y="11" width="9" height="9" fill="#ffb900" />
-                  </svg>
-                )}
-                {busy ? "Please wait…" : "Sign in with Microsoft"}
-              </button>
-            )}
-          </div>
+          {ssoConfigured && (
+            <button
+              type="button"
+              onClick={handleMicrosoft}
+              disabled={busy}
+              className="mt-6 flex w-full items-center justify-center gap-3 rounded-md border border-input bg-background px-4 py-2.5 text-sm font-bold text-foreground transition hover:bg-muted disabled:opacity-60"
+            >
+              {busy ? (
+                <Loader2 className="h-[18px] w-[18px] animate-spin" aria-hidden="true" />
+              ) : (
+                <svg width="18" height="18" viewBox="0 0 21 21" aria-hidden="true">
+                  <rect x="1" y="1" width="9" height="9" fill="#f25022" />
+                  <rect x="11" y="1" width="9" height="9" fill="#7fba00" />
+                  <rect x="1" y="11" width="9" height="9" fill="#00a4ef" />
+                  <rect x="11" y="11" width="9" height="9" fill="#ffb900" />
+                </svg>
+              )}
+              {busy ? "Please wait…" : "Sign in with Microsoft"}
+            </button>
+          )}
 
-          {/* Right: access password */}
-          <div className="flex flex-col justify-center p-8">
-            {ssoConfigured && (
-              <p className="mb-4 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-                Access password
-              </p>
-            )}
-            <form className="space-y-4" onSubmit={handleSubmit}>
-              <div>
-                <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-                  Your name
-                </label>
-                <input
-                  type="text"
-                  required
-                  autoComplete="name"
-                  value={name}
-                  onChange={(e) => setName(e.target.value)}
-                  className="w-full rounded-md border border-input bg-background px-3 py-2.5 text-sm outline-none transition focus:border-primary focus:ring-2 focus:ring-primary/30"
-                  placeholder="First Last"
-                />
-              </div>
-              <div>
-                <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-                  Password
-                </label>
-                <div className="relative">
-                  <input
-                    type={showPassword ? "text" : "password"}
-                    required
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    className="w-full rounded-md border border-input bg-background px-3 py-2.5 pr-10 text-sm outline-none transition focus:border-primary focus:ring-2 focus:ring-primary/30"
-                    placeholder="••••••••"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setShowPassword((v) => !v)}
-                    aria-label={showPassword ? "Hide password" : "Show password"}
-                    className="absolute inset-y-0 right-0 flex items-center px-3 text-muted-foreground hover:text-foreground"
-                  >
-                    {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
-                  </button>
-                </div>
-              </div>
-              <button
-                type="submit"
-                disabled={busy}
-                className="w-full rounded-md bg-primary px-4 py-2.5 text-sm font-bold text-primary-foreground transition hover:bg-accent disabled:opacity-60"
-              >
-                {busy ? "Please wait…" : "Sign In"}
-              </button>
-            </form>
-            <p className="mt-4 text-center text-xs text-muted-foreground">
-              Need the password? Ask an administrator.
+          {ssoChecked && !ssoConfigured && (
+            <p className="mt-6 text-sm text-muted-foreground">
+              Microsoft sign-in is not available on this address. Open the app from its main web
+              address (the Firebase Hosting link) instead.
             </p>
-          </div>
+          )}
         </div>
       </div>
     </div>

@@ -3,19 +3,12 @@ import { adminApp } from "./admin.server";
 import type { SessionRole } from "./session.server";
 
 // Microsoft SSO: the browser signs in with Firebase Auth (Microsoft provider) and sends
-// the Firebase ID token here. We verify it with firebase-admin, check the e-mail domain,
+// the Firebase ID token here. We verify it with firebase-admin, check the provider and e-mail,
 // and the caller then mints the app's own session token (see signInWithSso).
 //
 // The Firebase project is shared with other apps, so a valid ID token is NOT proof that
-// the user belongs to this app: we also require the Microsoft provider and an approved
-// e-mail domain.
-
-const DEFAULT_ALLOWED_DOMAINS = [
-  "wonderful.com",
-  "wonderful.com.mx",
-  "wonderful.company",
-  "wonderful.net",
-];
+// the user belongs to this app: we also require the Microsoft provider and an e-mail
+// (plus the optional domain allow-list).
 
 /** Splits a list env var on ';', ',' or whitespace; lower-cases and drops empties. */
 function envList(name: string): string[] {
@@ -25,21 +18,25 @@ function envList(name: string): string[] {
     .filter(Boolean);
 }
 
-/** SSO_ALLOWED_DOMAINS overrides the default list (domains without the '@'). */
+/**
+ * Optional e-mail domain allow-list (SSO_ALLOWED_DOMAINS, domains without the '@').
+ * Empty (the default) means no domain restriction: the Azure app registration decides who
+ * can sign in with Microsoft, so any domain it admits (wonderful.com, fijiwater.com, ...) works.
+ */
 export function allowedDomains(): string[] {
-  const configured = envList("SSO_ALLOWED_DOMAINS").map((d) => d.replace(/^@/, ""));
-  return configured.length ? configured : DEFAULT_ALLOWED_DOMAINS;
+  return envList("SSO_ALLOWED_DOMAINS").map((d) => d.replace(/^@/, ""));
 }
 
 export function isAllowedEmail(email: string): boolean {
   const at = email.lastIndexOf("@");
   if (at < 1) return false;
-  return allowedDomains().includes(email.slice(at + 1).toLowerCase());
+  const domains = allowedDomains();
+  return domains.length === 0 || domains.includes(email.slice(at + 1).toLowerCase());
 }
 
-/** SSO users are members unless their e-mail is listed in SSO_ADMIN_EMAILS. */
-export function roleForSsoEmail(email: string): SessionRole {
-  return envList("SSO_ADMIN_EMAILS").includes(email.toLowerCase()) ? "admin" : "member";
+/** Everyone who signs in with Microsoft is an admin. */
+export function roleForSsoEmail(_email: string): SessionRole {
+  return "admin";
 }
 
 export class SsoError extends Error {}
