@@ -175,6 +175,8 @@ export async function aiChat(
     timeoutMs?: number;
     /** Ask for a JSON-only answer. */
     json?: boolean;
+    /** Keep the model's reasoning short so simple extraction answers faster. */
+    lowThinking?: boolean;
   },
 ): Promise<Response> {
   try {
@@ -182,17 +184,31 @@ export async function aiChat(
     const fallback = (["summary", "title", "intake"] as AiTask[])
       .map((t) => (ai.model(t) === body.model ? ai.fallback(t) : undefined))
       .find(Boolean);
-    const res = await withModelFallback(body.model, fallback, async (model) =>
-      (await genai()).models.generateContent({
-        model,
-        contents,
-        config: {
-          ...(system ? { systemInstruction: system } : {}),
-          ...(body.timeoutMs ? { httpOptions: { timeout: body.timeoutMs } } : {}),
-          ...(body.json ? { responseMimeType: "application/json" } : {}),
-        },
-      }),
-    );
+    const res = await withModelFallback(body.model, fallback, async (model) => {
+      const base = {
+        ...(system ? { systemInstruction: system } : {}),
+        ...(body.timeoutMs ? { httpOptions: { timeout: body.timeoutMs } } : {}),
+        ...(body.json ? { responseMimeType: "application/json" } : {}),
+      };
+      const client = await genai();
+      if (!body.lowThinking) return client.models.generateContent({ model, contents, config: base });
+      const { ThinkingLevel } = await import("@google/genai");
+      try {
+        return await client.models.generateContent({
+          model,
+          contents,
+          config: { ...base, thinkingConfig: { thinkingLevel: ThinkingLevel.LOW } },
+        });
+      } catch (e) {
+        // A model that does not accept the thinking setting still answers without it.
+        const status = (e as { status?: number })?.status;
+        if (status === 400 && /thinking/i.test(String((e as Error)?.message ?? e))) {
+          console.warn(`[ai] ${model} rejected the thinking setting, retrying without it`);
+          return client.models.generateContent({ model, contents, config: base });
+        }
+        throw e;
+      }
+    });
     const text = res.text ?? "";
     return Response.json({ choices: [{ message: { content: text } }] });
   } catch (e) {

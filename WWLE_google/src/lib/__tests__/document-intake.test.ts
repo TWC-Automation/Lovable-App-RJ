@@ -1,7 +1,7 @@
 import JSZip from "jszip";
 import { describe, expect, it } from "vitest";
-import { planChunks, renderSlide, slideLabel } from "@/lib/documentIntake/chunking";
-import { mergeChunkResults, titleKey } from "@/lib/documentIntake/merge";
+import { planChunks, renderSlide, slideLabel, splitChunk, type DocumentChunk } from "@/lib/documentIntake/chunking";
+import { continues, mergeChunkResults, titleKey } from "@/lib/documentIntake/merge";
 import { DocumentReadError, parseSlideXml, readPptx, type DeckContent } from "@/lib/documentIntake/pptx";
 import { readChunks, readDocument } from "@/lib/documentIntake/readDocument";
 import {
@@ -298,7 +298,7 @@ describe("runChunks", () => {
     expect(out.results[1]).toBeNull();
     expect(out.results[2]).not.toBeNull();
     expect(out.failures).toEqual([
-      { index: 1, slideNumbers: [2], message: "still broken", attempts: 3 },
+      { index: 1, slideNumbers: [2], message: "still broken", attempts: 3, chunk: chunk(1) },
     ]);
   });
 
@@ -404,7 +404,7 @@ describe("runChunks", () => {
 });
 
 describe("progress", () => {
-  const base: RunProgress = { total: 4, done: 0, succeeded: 0, failed: 0, active: [], retrying: [] };
+  const base: RunProgress = { total: 4, done: 0, succeeded: 0, failed: 0, active: [], retrying: [], splitting: [] };
   it("stays in range and moves only with finished chunks", () => {
     expect(overallPercent("reading", base)).toBeLessThan(overallPercent("analysing", base));
     expect(overallPercent("analysing", { ...base, done: 2 })).toBeGreaterThan(overallPercent("analysing", base));
@@ -445,13 +445,17 @@ describe("mergeChunkResults", () => {
     expect(merged.initiatives.map((d) => d.title.text)).toEqual(["One", "Two", "One"]);
   });
 
-  it("flags a clash instead of silently overwriting a field", () => {
+  it("keeps both texts and flags them when a field clashes, never overwriting", () => {
     const merged = mergeChunkResults([
-      response([payload("X", { leader: field("Ann") })]),
-      response([payload("X", { leader: field("Bob") })]),
+      response([payload("X", { leader: field("Ann"), background: field("Why part one.") })]),
+      response([payload("X", { leader: field("Bob"), background: field("Why part two.") })]),
     ]);
-    expect(merged.initiatives[0].leader.text).toBe("Ann");
-    expect(merged.initiatives[0].leader.uncertain).toContain("Ann");
+    const [d] = merged.initiatives;
+    expect(d.leader.text).toBe("Ann / Bob");
+    expect(d.leader.uncertain).toEqual(expect.arrayContaining(["Ann", "Bob"]));
+    expect(d.background.text).toBe("Why part one.\nWhy part two.");
+    // every flag is a substring of the text, so the review screen can highlight it
+    for (const f of [d.leader, d.background]) for (const u of f.uncertain) expect(f.text).toContain(u);
   });
 
   it("skips failed chunks, lists skipped slides minus used ones, and collects unplaced text once", () => {
@@ -598,5 +602,358 @@ describe("document drafts", () => {
   it("carry a 'no status' row through unchanged", () => {
     const d = draftFromDocumentPayload(payload("One", { methods: [row("m")] }), { id: "d", name: "x.pptx" });
     expect(d.methods[0].status).toBe("none");
+  });
+});
+
+// ---------- splitting a part that timed out ----------
+
+/** Small seeded random numbers so the "random" tests are repeatable. */
+function rng(seed: number) {
+  let t = seed;
+  return () => {
+    t = (t + 0x6d2b79f5) | 0;
+    let r = Math.imul(t ^ (t >>> 15), 1 | t);
+    r = (r + Math.imul(r ^ (r >>> 7), 61 | r)) ^ r;
+    return ((r ^ (r >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+function leaves(c: DocumentChunk, depth = 0): DocumentChunk[] {
+  expect(depth).toBeLessThan(40); // splitting must always end
+  const halves = splitChunk(c);
+  return halves ? halves.flatMap((h) => leaves(h, depth + 1)) : [c];
+}
+
+const SYNTHETIC = /^(=== SLIDE \d+ \(continued\) ===|\[TABLE\] \(continued\))$/;
+
+function textOfDeck(random: () => number, slides: number): { chunk: DocumentChunk; lines: string[] } {
+  const parts: string[] = [];
+  const nums: number[] = [];
+  for (let n = 1; n <= slides; n += 1) {
+    nums.push(n);
+    const body = [`=== SLIDE ${n} ===`, `Title ${n} ${"t".repeat(Math.floor(random() * 40))}`];
+    if (random() < 0.7) {
+      body.push("[TABLE]");
+      const rows = 2 + Math.floor(random() * 8);
+      for (let r = 0; r < rows; r += 1) body.push(`row ${n}.${r} | ${"w".repeat(Math.floor(random() * 60))} | owner${r}`);
+      body.push("[/TABLE]");
+    }
+    body.push(`note ${n} ${"n".repeat(Math.floor(random() * 120))}`);
+    parts.push(body.join("\n"));
+  }
+  const text = parts.join("\n\n");
+  return { chunk: { index: 0, total: 1, slideNumbers: nums, text }, lines: text.split("\n") };
+}
+
+describe("splitChunk", () => {
+  it("never loses, repeats or reorders a line, however often it is split", () => {
+    for (let seed = 1; seed <= 60; seed += 1) {
+      const random = rng(seed);
+      const { chunk, lines } = textOfDeck(random, 1 + Math.floor(random() * 3));
+      const pieces = leaves(chunk);
+      const isMarker = (l: string) => l === "[TABLE]" || l === "[/TABLE]" || SYNTHETIC.test(l);
+      const content = (ls: string[]) => ls.filter((l) => l !== "" && !isMarker(l));
+      // every original line of content, once each, in the original order
+      expect(content(pieces.flatMap((p) => p.text.split("\n")))).toEqual(content(lines));
+      // and each piece keeps its table tags balanced, so the model never sees a broken table
+      for (const p of pieces) {
+        const ls = p.text.split("\n");
+        const opens = ls.filter((l) => l === "[TABLE]" || l === "[TABLE] (continued)").length;
+        expect(ls.filter((l) => l === "[/TABLE]").length).toBe(opens);
+      }
+    }
+  });
+
+  it("gives every slide to exactly the pieces that hold its text", () => {
+    const random = rng(7);
+    const { chunk } = textOfDeck(random, 4);
+    const pieces = leaves(chunk);
+    expect([...new Set(pieces.flatMap((p) => p.slideNumbers))].sort()).toEqual([1, 2, 3, 4]);
+    for (const p of pieces) {
+      const mentioned = [...p.text.matchAll(/=== SLIDE (\d+)/g)].map((m) => Number(m[1]));
+      for (const n of mentioned) expect(p.slideNumbers).toContain(n);
+    }
+  });
+
+  it("splits between slides first, so a slide is not cut when it does not have to be", () => {
+    const [a, b] = splitChunk({
+      index: 2,
+      total: 5,
+      slideNumbers: [3, 4],
+      text: `=== SLIDE 3 ===\n${"x".repeat(500)}\n\n=== SLIDE 4 ===\n${"y".repeat(500)}`,
+    })!;
+    expect(a.slideNumbers).toEqual([3]);
+    expect(b.slideNumbers).toEqual([4]);
+    expect(a.text).not.toContain("SLIDE 4");
+    expect(b.text).not.toContain("xxxx");
+    expect(a).toMatchObject({ index: 2, total: 5 });
+  });
+
+  it("closes and reopens a table when it has to cut inside one", () => {
+    const rows = Array.from({ length: 30 }, (_, i) => `r${i} | ${"c".repeat(30)}`);
+    const [a, b] = splitChunk({
+      index: 0,
+      total: 1,
+      slideNumbers: [1],
+      text: ["=== SLIDE 1 ===", "[TABLE]", ...rows, "[/TABLE]"].join("\n"),
+    })!;
+    expect(a.text.trimEnd().endsWith("[/TABLE]")).toBe(true);
+    expect(b.text).toContain("[TABLE] (continued)");
+    expect(b.text).toContain("=== SLIDE 1 (continued) ===");
+  });
+
+  it("cuts one very long line in two without dropping a character, and stops when small", () => {
+    const long = "q".repeat(3000);
+    const pieces = leaves({ index: 0, total: 1, slideNumbers: [1], text: long });
+    const rebuilt = pieces.map((p) => p.text.replace(/^=== SLIDE \d+ \(continued\) ===\n/, "")).join("");
+    expect(rebuilt).toBe(long);
+    expect(splitChunk({ index: 0, total: 1, slideNumbers: [1], text: "short" })).toBeNull();
+  });
+});
+
+describe("runChunks splitting on timeout", () => {
+  const big = (index: number): DocumentChunk => ({
+    index,
+    total: 2,
+    slideNumbers: [index * 2 + 1, index * 2 + 2],
+    text: `=== SLIDE ${index * 2 + 1} ===\n${"a".repeat(300)}\n\n=== SLIDE ${index * 2 + 2} ===\n${"b".repeat(300)}`,
+  });
+  const answerFor = (c: DocumentChunk) =>
+    response(
+      c.slideNumbers.map((n) => payload(`T${n}`, { sourceSlides: [n], methods: [row(`m${n}`)] })),
+    );
+
+  it("sends two smaller pieces after a timeout and joins their answers in order", async () => {
+    const seen: string[] = [];
+    const out = await runChunks(
+      [big(0)],
+      async (c) => {
+        seen.push(c.slideNumbers.join("+"));
+        if (c.slideNumbers.length > 1) throw new ChunkError("Gemini took too long", { status: 504 });
+        return answerFor(c);
+      },
+      { ...instantRun, split: splitChunk },
+    );
+    expect(seen).toEqual(["1+2", "1", "2"]);
+    expect(out.failures).toEqual([]);
+    expect(out.results[0]!.initiatives.map((d) => d.title.text)).toEqual(["T1", "T2"]);
+  });
+
+  it("also splits when our own time limit fires", async () => {
+    const out = await runChunks(
+      [big(0)],
+      async (c) => {
+        if (c.slideNumbers.length > 1) await new Promise((r) => setTimeout(r, 200));
+        return answerFor(c);
+      },
+      { ...instantRun, attemptTimeoutMs: 20, split: splitChunk },
+    );
+    expect(out.failures).toEqual([]);
+    expect(out.results[0]!.initiatives).toHaveLength(2);
+  });
+
+  it("keeps the half that worked and reports only the half that failed, with its own text", async () => {
+    const out = await runChunks(
+      [big(0)],
+      async (c) => {
+        if (c.slideNumbers.length > 1 || c.slideNumbers[0] === 2) throw new ChunkError("slow", { status: 504 });
+        return answerFor(c);
+      },
+      { ...instantRun, maxAttempts: 2, split: splitChunk },
+    );
+    expect(out.results[0]!.initiatives.map((d) => d.title.text)).toEqual(["T1"]);
+    expect(out.failures).toHaveLength(1);
+    expect(out.failures[0].slideNumbers).toEqual([2]);
+    expect(out.failures[0].chunk.text).toContain("bbbb");
+    expect(out.failures[0].chunk.text).not.toContain("aaaa");
+  });
+
+  it("splits again when a half is still too slow, and gives up only when it cannot be cut further", async () => {
+    let calls = 0;
+    const out = await runChunks(
+      [big(0)],
+      async (c) => {
+        calls += 1;
+        if (c.text.length > 100) throw new ChunkError("slow", { status: 504 });
+        return response([]);
+      },
+      { ...instantRun, maxAttempts: 2, split: splitChunk },
+    );
+    expect(calls).toBeGreaterThan(3);
+    expect(out.failures.every((f) => f.chunk.text.length >= 100)).toBe(true);
+  });
+
+  it("does not split for an error that is not about time, and retries as before", async () => {
+    let n = 0;
+    const splitCalls: number[] = [];
+    await runChunks(
+      [big(0)],
+      async () => {
+        n += 1;
+        if (n === 1) throw new ChunkError("overloaded", { status: 503 });
+        return response([]);
+      },
+      { ...instantRun, split: (c) => (splitCalls.push(1), splitChunk(c)) },
+    );
+    expect(n).toBe(2);
+    expect(splitCalls).toEqual([]);
+  });
+
+  it("reports splitting in the progress and still finishes at 100% of the parts", async () => {
+    const seen: RunProgress[] = [];
+    await runChunks(
+      [big(0), big(1)],
+      async (c) => {
+        if (c.slideNumbers.length > 1) throw new ChunkError("slow", { status: 504 });
+        return answerFor(c);
+      },
+      { ...instantRun, split: splitChunk, onProgress: (p) => seen.push({ ...p }) },
+    );
+    expect(seen.some((p) => p.splitting.length > 0)).toBe(true);
+    expect(progressMessage("analysing", seen.find((p) => p.splitting.length > 0)!)).toMatch(/smaller pieces/);
+    expect(seen.at(-1)).toMatchObject({ total: 2, done: 2, succeeded: 2, splitting: [] });
+    const dones = seen.map((p) => p.done);
+    expect(dones).toEqual([...dones].sort((a, b) => a - b));
+  });
+});
+
+// ---------- merge: nothing lost, nothing misplaced ----------
+
+describe("merge keeps every row, in order, in the right initiative", () => {
+  it("conserves all rows when initiatives are cut into parts at random places", () => {
+    for (let seed = 1; seed <= 80; seed += 1) {
+      const random = rng(seed * 31);
+      // Build the truth: a few initiatives on consecutive slides, each with unique rows.
+      const truth = Array.from({ length: 1 + Math.floor(random() * 4) }, (_, i) => ({
+        title: `Initiative ${i + 1}`,
+        slide: i + 1,
+        methods: Array.from({ length: Math.floor(random() * 7) }, (_, r) => `m${i + 1}.${r}`),
+        next: Array.from({ length: Math.floor(random() * 5) }, (_, r) => `n${i + 1}.${r}`),
+      }));
+      // Cut each initiative into 1–3 consecutive partial drafts, as split parts would return.
+      const parts: IntakeDraftPayload[] = [];
+      for (const t of truth) {
+        const cuts = 1 + Math.floor(random() * 3);
+        for (let c = 0; c < cuts; c += 1) {
+          const slice = <T,>(xs: T[]) =>
+            xs.slice(Math.floor((xs.length * c) / cuts), Math.floor((xs.length * (c + 1)) / cuts));
+          parts.push(
+            payload(c === 0 || random() < 0.5 ? t.title : "", {
+              sourceSlides: [t.slide],
+              methods: slice(t.methods).map((m) => row(m, m)),
+              nextActions: slice(t.next).map((m) => row(m, m)),
+            }),
+          );
+        }
+      }
+      // Hand the drafts to the merge in random groups, like separate part answers.
+      const groups: IntakeDraftPayload[][] = [];
+      for (const p of parts) {
+        if (groups.length === 0 || random() < 0.5) groups.push([p]);
+        else groups[groups.length - 1].push(p);
+      }
+      const merged = mergeChunkResults(groups.map((g) => response(g)));
+
+      expect(merged.initiatives.map((d) => d.title.text)).toEqual(truth.map((t) => t.title));
+      truth.forEach((t, i) => {
+        expect(merged.initiatives[i].methods.map((m) => m.description.text)).toEqual(t.methods);
+        expect(merged.initiatives[i].nextActions.map((m) => m.description.text)).toEqual(t.next);
+        expect(merged.initiatives[i].sourceSlides).toEqual([t.slide]);
+      });
+    }
+  });
+
+  it("attaches a title-less remainder to the draft before it only when they share a slide", () => {
+    const first = payload("A", { sourceSlides: [3], methods: [row("m1")] });
+    const orphanSameSlide = payload("", { sourceSlides: [3], methods: [row("m2")] });
+    const orphanElsewhere = payload("", { sourceSlides: [9], methods: [row("m3")] });
+    expect(continues(first, orphanSameSlide)).toBe(true);
+    expect(continues(first, orphanElsewhere)).toBe(false);
+    const merged = mergeChunkResults([response([first, orphanSameSlide, orphanElsewhere])]);
+    expect(merged.initiatives).toHaveLength(2);
+    expect(merged.initiatives[0].methods.map((m) => m.description.text)).toEqual(["m1", "m2"]);
+    // the row that could not be attached is still there, as its own draft, not dropped
+    expect(merged.initiatives[1].methods.map((m) => m.description.text)).toEqual(["m3"]);
+  });
+
+  it("does not join two different initiatives that share a title but sit far apart", () => {
+    const merged = mergeChunkResults([
+      response([payload("Safety", { sourceSlides: [2] })]),
+      response([payload("Safety", { sourceSlides: [8] })]),
+    ]);
+    expect(merged.initiatives).toHaveLength(2);
+  });
+
+  it("drops a row only when every column matches a row already in the first draft", () => {
+    const full = (description: string, owner: string, timing = "Q1") => ({
+      ...row(description, timing),
+      owner: field(owner),
+    });
+    const a = payload("X", {
+      sourceSlides: [1],
+      // two identical rows inside one answer are real data and must both stay
+      methods: [full("Train", "Ann"), full("Train", "Ann")],
+    });
+    const b = payload("X", {
+      sourceSlides: [1],
+      methods: [full("Train", "Ann") /* repeated at the cut */, full("Train", "Bob") /* different owner */],
+    });
+    const [d] = mergeChunkResults([response([a]), response([b])]).initiatives;
+    expect(d.methods.map((m) => `${m.description.text}/${m.owner.text}`)).toEqual([
+      "Train/Ann",
+      "Train/Ann",
+      "Train/Bob",
+    ]);
+  });
+
+  it("keeps the first title as written when the continuation says (continued)", () => {
+    const [d] = mergeChunkResults([
+      response([payload("PHIL#1 Teams", { sourceSlides: [2] })]),
+      response([payload("PHIL#1 Teams (continued)", { sourceSlides: [3] })]),
+    ]).initiatives;
+    expect(d.title.text).toBe("PHIL#1 Teams");
+  });
+
+  it("carries the 'unplaced' text and uncertain flags through without loss", () => {
+    const merged = mergeChunkResults([
+      response([payload("X", { sourceSlides: [1], leader: { text: "Ann?", uncertain: ["Ann?"] } })], {
+        unplaced: ["left over A"],
+      }),
+      response([payload("X", { sourceSlides: [1], leader: { text: "Ann?", uncertain: ["Ann?"] } })], {
+        unplaced: ["left over B", "left over A"],
+      }),
+    ]);
+    expect(merged.unplaced).toEqual(["left over A", "left over B"]);
+    expect(merged.initiatives[0].leader).toEqual({ text: "Ann?", uncertain: ["Ann?"] });
+  });
+});
+
+describe("a slow deck end to end", () => {
+  it("reads a deck whose parts all time out at full size, by splitting, and loses nothing", async () => {
+    const slides = Array.from({ length: 4 }, (_, i) => ({
+      xml: shape(`PHIL#${i + 1} ${"title ".repeat(30)}`) + table([["Method", "Who"], ...Array.from({ length: 6 }, (_, r) => [`do ${i + 1}.${r} ${"x".repeat(40)}`, `P${r}`])]),
+    }));
+    const bytes = await buildPptx(slides);
+    const file = {
+      name: "slow.pptx",
+      arrayBuffer: async () => bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer,
+    };
+    const result = await readDocument(file, {
+      run: instantRun,
+      // Anything covering more than one slide is "too slow"; single slides answer.
+      call: async (c) => {
+        const slidesIn = [...c.text.matchAll(/=== SLIDE (\d+)/g)].map((m) => Number(m[1]));
+        if (new Set(slidesIn).size > 1) throw new ChunkError("too slow", { status: 504 });
+        return response(
+          slidesIn.map((n) => {
+            const rows = [...c.text.matchAll(new RegExp(`do ${n}\\.(\\d+) `, "g"))].map((m) => row(`do ${n}.${m[1]}`));
+            return payload(`PHIL#${n}`, { sourceSlides: [n], methods: rows });
+          }),
+        );
+      },
+    });
+    expect(result.failures).toEqual([]);
+    expect(result.initiatives.map((d) => d.title.text)).toEqual(["PHIL#1", "PHIL#2", "PHIL#3", "PHIL#4"]);
+    for (const d of result.initiatives) expect(d.methods).toHaveLength(6);
   });
 });

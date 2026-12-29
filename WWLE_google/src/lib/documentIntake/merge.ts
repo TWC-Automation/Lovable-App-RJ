@@ -1,9 +1,16 @@
 /**
- * Combines the per-chunk answers into one list of initiatives.
+ * Combines the per-part answers into one list of initiatives, in order.
  *
- * An initiative that runs across a chunk boundary comes back as two partial drafts; they
- * are joined only when they are next to each other and the titles match, so two genuinely
- * different initiatives are never merged.
+ * Rules that keep the merge from losing or misplacing anything:
+ * - Parts are concatenated in deck order; nothing is reordered.
+ * - Two neighbouring drafts are joined only when they are clearly the same initiative: the
+ *   same title (or no title, for a continuation) AND slides that overlap or follow on.
+ *   Otherwise they stay separate drafts.
+ * - When joined, every row of both drafts is kept. A row is dropped only if it is
+ *   word-for-word identical (every column) to a row already in the first draft, which is
+ *   what an overlap at a cut produces.
+ * - When both drafts have different text for the same field, both texts are kept (joined)
+ *   and flagged for the reviewer, never overwritten.
  */
 
 import type {
@@ -29,26 +36,35 @@ export function titleKey(title: string): string {
     .trim();
 }
 
-const rowKey = (row: IntakeRow): string =>
-  `${titleKey(row.description.text)}|${titleKey(row.timing.text)}`;
+const norm = (f: IntakeField): string => f.text.trim().replace(/\s+/g, " ").toLowerCase();
 
-function pickField(a: IntakeField, b: IntakeField): IntakeField {
-  if (!a.text) return b;
-  if (!b.text || b.text === a.text) return a;
-  // Both have text and they differ: keep the first, and flag it so a person decides.
-  return { text: a.text, uncertain: [...new Set([...a.uncertain, a.text])].slice(0, 40) };
+/** Every column, so only true duplicates match. */
+const rowIdentity = (row: IntakeRow): string =>
+  [row.description, row.owner, row.timing, row.controlItem, row.supportingMembers]
+    .map(norm)
+    .concat(row.status)
+    .join("\u0001");
+
+const union = (...lists: string[][]): string[] => [...new Set(lists.flat())];
+
+/**
+ * Keeps both texts when they differ, and flags the joined field so a person checks it.
+ * `separator` is a line break for prose and a slash for short values like names.
+ */
+function pickField(a: IntakeField, b: IntakeField, separator: string): IntakeField {
+  const ta = a.text.trim();
+  const tb = b.text.trim();
+  const uncertain = union(a.uncertain, b.uncertain);
+  if (!ta) return { text: tb, uncertain };
+  if (!tb || ta === tb || ta.includes(tb)) return { text: ta, uncertain };
+  if (tb.includes(ta)) return { text: tb, uncertain };
+  return { text: `${ta}${separator}${tb}`, uncertain: union(uncertain, [ta, tb]).slice(0, 40) };
 }
 
+/** Rows of `b` are appended after `a`, skipping only exact duplicates of a row in `a`. */
 function mergeRows(a: IntakeRow[], b: IntakeRow[]): IntakeRow[] {
-  const seen = new Set(a.map(rowKey));
-  const merged = [...a];
-  for (const row of b) {
-    const key = rowKey(row);
-    if (key !== "|" && seen.has(key)) continue;
-    seen.add(key);
-    merged.push(row);
-  }
-  return merged;
+  const inFirst = new Set(a.map(rowIdentity));
+  return [...a, ...b.filter((row) => !inFirst.has(rowIdentity(row)))];
 }
 
 function mergeTwo(a: IntakeDraftPayload, b: IntakeDraftPayload): IntakeDraftPayload {
@@ -57,19 +73,45 @@ function mergeTwo(a: IntakeDraftPayload, b: IntakeDraftPayload): IntakeDraftPayl
     sourceSlides: [...new Set([...(a.sourceSlides ?? []), ...(b.sourceSlides ?? [])])].sort(
       (x, y) => x - y,
     ),
+    // Same initiative by construction, so keep the first title as written (not "…(continued)").
+    title: a.title.text.trim() ? a.title : b.title,
     category: a.category || b.category,
     subgroup: a.subgroup || b.subgroup,
-    leader: pickField(a.leader, b.leader),
-    background: pickField(a.background, b.background),
-    goal: pickField(a.goal, b.goal),
-    pillarGoal: pickField(a.pillarGoal, b.pillarGoal),
-    pillarKpis: pickField(a.pillarKpis, b.pillarKpis),
+    leader: pickField(a.leader, b.leader, " / "),
+    background: pickField(a.background, b.background, "\n"),
+    goal: pickField(a.goal, b.goal, "\n"),
+    pillarGoal: pickField(a.pillarGoal, b.pillarGoal, "\n"),
+    pillarKpis: pickField(a.pillarKpis, b.pillarKpis, "\n"),
     methods: mergeRows(a.methods, b.methods),
     nextActions: mergeRows(a.nextActions, b.nextActions),
   };
 }
 
-export function mergeChunkResults(results: (DocumentChunkResponse | null)[]): MergedDocument {
+/**
+ * Whether `next` carries on the initiative `last`. Slides must overlap or follow on (or be
+ * unknown), so two different initiatives that happen to share a title stay apart.
+ */
+export function continues(last: IntakeDraftPayload, next: IntakeDraftPayload): boolean {
+  const lastSlides = last.sourceSlides ?? [];
+  const nextSlides = next.sourceSlides ?? [];
+  const slidesFit =
+    lastSlides.length === 0 ||
+    nextSlides.length === 0 ||
+    Math.min(...nextSlides) <= Math.max(...lastSlides) + 1;
+  if (!slidesFit) return false;
+
+  const nextKey = titleKey(next.title.text);
+  // A draft with no title is rows with nowhere to go: it belongs to the draft before it,
+  // but only when they share a slide (it is the cut-off remainder of the same slide).
+  if (!nextKey) {
+    const shares =
+      lastSlides.length === 0 || nextSlides.length === 0 || nextSlides.some((n) => lastSlides.includes(n));
+    return shares;
+  }
+  return nextKey === titleKey(last.title.text);
+}
+
+export function mergeChunkResults(results: (DocumentChunkResponse | null | undefined)[]): MergedDocument {
   const initiatives: IntakeDraftPayload[] = [];
   const skipped = new Set<number>();
   const unplaced: string[] = [];
@@ -80,12 +122,8 @@ export function mergeChunkResults(results: (DocumentChunkResponse | null)[]): Me
     result.unplaced.forEach((text) => text && !unplaced.includes(text) && unplaced.push(text));
     for (const draft of result.initiatives) {
       const last = initiatives[initiatives.length - 1];
-      const key = titleKey(draft.title.text);
-      if (last && key && key === titleKey(last.title.text)) {
-        initiatives[initiatives.length - 1] = mergeTwo(last, draft);
-      } else {
-        initiatives.push(draft);
-      }
+      if (last && continues(last, draft)) initiatives[initiatives.length - 1] = mergeTwo(last, draft);
+      else initiatives.push(draft);
     }
   }
 

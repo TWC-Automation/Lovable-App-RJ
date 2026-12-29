@@ -187,6 +187,8 @@ export const DOCUMENT_PROMPT = [
   "Text in angle brackets or square brackets such as <Type Method Here>, <insert if applicable> or",
   "[Last Name] is an unfilled template placeholder, not content: treat that field as empty. A slide",
   "whose title is only a placeholder has no initiative yet; list it in skippedSlides.",
+  "Instructions to the person filling in the template (for example 'Status icons to copy/ paste:',",
+  "'Xx', 'Type or Insert Image Here') are not content: ignore them and never list them in unplaced.",
   "When a slide has two tables with the same columns, the first is Methods and the second is",
   "Next Actions, even if the second is not labelled. Use any heading or label near a table when there is one.",
   "",

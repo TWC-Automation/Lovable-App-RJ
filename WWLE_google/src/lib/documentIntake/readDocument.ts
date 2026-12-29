@@ -5,7 +5,7 @@
  */
 
 import type { DocumentChunkResponse, IntakeDraftPayload } from "@/lib/initiative-intake-prompt";
-import { planChunks, slideLabel, type DocumentChunk } from "./chunking";
+import { planChunks, slideLabel, splitChunk, type DocumentChunk } from "./chunking";
 import { mergeChunkResults } from "./merge";
 import { DocumentReadError, readPptx } from "./pptx";
 import {
@@ -51,7 +51,15 @@ export interface ReadDocumentResult {
   stoppedReason: string | null;
 }
 
-const EMPTY_PROGRESS: RunProgress = { total: 0, done: 0, succeeded: 0, failed: 0, active: [], retrying: [] };
+const EMPTY_PROGRESS: RunProgress = {
+  total: 0,
+  done: 0,
+  succeeded: 0,
+  failed: 0,
+  active: [],
+  retrying: [],
+  splitting: [],
+};
 
 export interface ReadDeps {
   call: (chunk: DocumentChunk, signal: AbortSignal) => Promise<DocumentChunkResponse>;
@@ -74,6 +82,7 @@ export async function readChunks(
 ): Promise<ReadDocumentResult> {
   const report = reporter(deps);
   const run = await runChunks(chunks, deps.call, {
+    split: splitChunk,
     ...deps.run,
     onProgress: (p) => {
       report("analysing", p);
@@ -85,7 +94,7 @@ export async function readChunks(
   report("combining", all);
   const merged = mergeChunkResults(run.results);
   const skippedSlides = [...new Set([...meta.emptySlides, ...merged.skippedSlides])].sort((a, b) => a - b);
-  const failedChunks = run.failures.map((f) => chunks.find((c) => c.index === f.index)!).filter(Boolean);
+  const failedChunks = run.failures.map((f) => f.chunk);
 
   const result: ReadDocumentResult = {
     name: meta.name,

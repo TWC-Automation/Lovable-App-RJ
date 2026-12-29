@@ -336,8 +336,6 @@ function InitiativeBuilderPage() {
         toast.success(
           `Read ${result.initiatives.length} initiative${result.initiatives.length === 1 ? "" : "s"} from ${file.name}. Review the highlighted items.`,
         );
-      } else if (result.failures.length === 0) {
-        setError(`No initiative could be found in ${file.name}.`);
       }
     } catch (e) {
       console.error(e);

@@ -22,10 +22,11 @@ const documentBodySchema = z.object({
 });
 
 /**
- * Firebase Hosting cuts a request off at 60 s, so the AI call must give up before that and
- * answer with a clean 504 the browser can retry.
+ * Firebase Hosting cuts a request off at 60 s, so the AI call must give up shortly before
+ * that and answer with a clean 504 the browser can act on. A few seconds are kept for
+ * reading and checking the answer and sending it back.
  */
-const DOCUMENT_AI_TIMEOUT_MS = 40_000;
+const DOCUMENT_AI_TIMEOUT_MS = 52_000;
 
 /** Document parts are sent a few at a time, so they get a per-minute allowance instead. */
 const documentCalls = new Map<string, number[]>();
@@ -201,6 +202,7 @@ async function extractFromDocumentText(
     model: ai.model("intake"),
     timeoutMs: DOCUMENT_AI_TIMEOUT_MS,
     json: true,
+    lowThinking: true,
     messages: [
       {
         role: "user",
