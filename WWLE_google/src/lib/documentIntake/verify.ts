@@ -20,11 +20,15 @@ const normalise = (text: string): string =>
  */
 export function flagTitlesNotFromOneLine(
   initiatives: IntakeDraftPayload[],
-  chunks: Pick<DocumentChunk, "text">[],
+  chunks: Pick<DocumentChunk, "text" | "images">[],
 ): IntakeDraftPayload[] {
+  // Pages read from a picture have no source line to compare with, so they are not checked.
+  const pictureSlides = new Set(chunks.flatMap((c) => (c.images ? c.images.map((i) => i.page) : [])));
   const lines = chunks.flatMap((c) => c.text.split("\n")).map(normalise).filter(Boolean);
   return initiatives.map((draft) => {
     const title = normalise(draft.title.text);
+    const from = draft.sourceSlides ?? [];
+    if (from.length > 0 && from.every((n) => pictureSlides.has(n))) return draft;
     if (!title || lines.some((line) => line.includes(title))) return draft;
     const raw = draft.title.text.trim();
     if (draft.title.uncertain.includes(raw)) return draft;

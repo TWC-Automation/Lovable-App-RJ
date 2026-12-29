@@ -21,6 +21,14 @@ export interface DocumentChunk {
   /** Slides whose content is in this chunk (a split slide appears in several chunks). */
   slideNumbers: number[];
   text: string;
+  /** Rendered pictures of pages (PDF scans / pages with pictures) sent with the text. */
+  images?: PageImage[];
+}
+
+export interface PageImage {
+  page: number;
+  /** `data:image/jpeg;base64,…` */
+  dataUrl: string;
 }
 
 export interface ChunkPlan {
@@ -42,6 +50,13 @@ export function renderSlide(slide: DeckSlide): string {
     }
   }
   if (slide.notes) lines.push(`[SPEAKER NOTES] ${slide.notes}`);
+  if (slide.imageDataUrl) {
+    lines.push(
+      slide.blocks.length === 0
+        ? "[This page has no selectable text: read the attached picture of the page]"
+        : "[A picture of this whole page is attached: use it for anything the text above misses]",
+    );
+  }
   if (slide.pictureCount > 0) {
     lines.push(
       `[${slide.pictureCount} picture${slide.pictureCount === 1 ? "" : "s"} on this slide, not readable here]`,
@@ -50,7 +65,8 @@ export function renderSlide(slide: DeckSlide): string {
   return lines.join("\n");
 }
 
-const hasContent = (slide: DeckSlide): boolean => slide.blocks.length > 0 || slide.notes.length > 0;
+const hasContent = (slide: DeckSlide): boolean =>
+  slide.blocks.length > 0 || slide.notes.length > 0 || Boolean(slide.imageDataUrl);
 
 /** Splits one over-long slide into pieces of at most `budget` characters, on line breaks. */
 function splitLongText(text: string, budget: number): string[] {
@@ -83,7 +99,9 @@ export function planChunks(
   const budget = options.charBudget ?? CHUNK_CHAR_BUDGET;
   const maxSlides = options.maxSlides ?? CHUNK_MAX_SLIDES;
   const emptySlides: number[] = [];
-  const groups: { slideNumbers: number[]; text: string }[] = [];
+  const groups: { slideNumbers: number[]; text: string; images?: PageImage[] }[] = [];
+  const imageOf = (slide: DeckSlide): PageImage[] | undefined =>
+    slide.imageDataUrl ? [{ page: slide.number, dataUrl: slide.imageDataUrl }] : undefined;
 
   let current: { slideNumbers: number[]; parts: string[]; size: number } | null = null;
   const close = () => {
@@ -102,8 +120,14 @@ export function planChunks(
       close();
       const header = `=== SLIDE ${slide.number} (continued) ===`;
       splitLongText(text, budget).forEach((piece, i) =>
-        groups.push({ slideNumbers: [slide.number], text: i === 0 ? piece : `${header}\n${piece}` }),
+        groups.push({ slideNumbers: [slide.number], text: i === 0 ? piece : `${header}\n${piece}`, images: imageOf(slide) }),
       );
+      continue;
+    }
+    if (slide.imageDataUrl) {
+      // A page with a picture is sent on its own, so the request stays small and quick.
+      close();
+      groups.push({ slideNumbers: [slide.number], text, images: imageOf(slide) });
       continue;
     }
     if (current && (current.size + text.length > budget || current.slideNumbers.length >= maxSlides)) {
@@ -119,7 +143,13 @@ export function planChunks(
   const total = groups.length;
   return {
     emptySlides,
-    chunks: groups.map((g, index) => ({ index, total, slideNumbers: g.slideNumbers, text: g.text })),
+    chunks: groups.map((g, index) => ({
+      index,
+      total,
+      slideNumbers: g.slideNumbers,
+      text: g.text,
+      ...(g.images ? { images: g.images } : {}),
+    })),
   };
 }
 
@@ -153,7 +183,12 @@ export function splitChunk(chunk: DocumentChunk): [DocumentChunk, DocumentChunk]
     total: chunk.total,
     slideNumbers: slideNumbers.length > 0 ? slideNumbers : chunk.slideNumbers,
     text,
+    ...imagesFor(slideNumbers.length > 0 ? slideNumbers : chunk.slideNumbers),
   });
+  const imagesFor = (numbers: number[]) => {
+    const images = chunk.images?.filter((i) => numbers.includes(i.page));
+    return images && images.length > 0 ? { images } : {};
+  };
 
   const headings = lines.flatMap((l, i) => (SLIDE_HEADING.test(l) ? [i] : []));
   if (headings.length > 1) {

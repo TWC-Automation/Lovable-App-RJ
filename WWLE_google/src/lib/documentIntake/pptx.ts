@@ -22,6 +22,8 @@ export interface DeckSlide {
   blocks: SlideBlock[];
   notes: string;
   pictureCount: number;
+  /** A rendered picture of the whole page (PDF pages with scans or pictures): data URL. */
+  imageDataUrl?: string;
 }
 
 export interface DeckContent {

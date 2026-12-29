@@ -176,6 +176,16 @@ function parseJsonWith<S extends z.ZodTypeAny>(content: string, schema: S): z.in
   return null;
 }
 
+/** Added when the page is also sent as a picture (scanned PDFs, pages with pictures or charts). */
+export const DOCUMENT_IMAGE_NOTE = [
+  "One or more pictures are attached: each is a rendered image of a whole page whose number is in the",
+  "text headings. The text below is what the file contains as real text; the picture shows everything",
+  "on the page, including scanned or handwritten writing, tables, charts and pictures.",
+  "Use both together. Where the text is missing or incomplete, read the picture. Where both show the",
+  "same thing, list it once. Copy wording exactly as printed or written; mark anything hard to read",
+  "as uncertain rather than guessing.",
+].join("\n");
+
 export const DOCUMENT_PROMPT = [
   "You are reading the text of part of a document (a PowerPoint deck, PDF, Word file or Excel workbook) for a corporate initiative tracker.",
   "The text is marked with '=== SLIDE n ===' headings; tables appear between [TABLE] and [/TABLE]",

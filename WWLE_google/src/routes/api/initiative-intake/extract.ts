@@ -1,6 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { z } from "zod";
 import {
+  DOCUMENT_IMAGE_NOTE,
   DOCUMENT_PROMPT,
   INTAKE_PROMPT,
   parseDocumentChunkResponse,
@@ -19,6 +20,11 @@ const documentBodySchema = z.object({
   documentText: z.string().min(1).max(40_000),
   /** Where this part sits in the file, for the log only. */
   part: z.object({ index: z.number().int().min(0), total: z.number().int().min(1) }).optional(),
+  /** Pictures of the pages in this part (scans, or pages with pictures): JPEG/PNG/WebP data URLs. */
+  images: z
+    .array(z.string().regex(/^data:image\/(?:jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/).max(4_500_000))
+    .max(2)
+    .optional(),
 });
 
 /**
@@ -208,7 +214,13 @@ async function extractFromDocumentText(
     messages: [
       {
         role: "user",
-        content: [{ type: "text", text: `${DOCUMENT_PROMPT}\n\n--- DECK TEXT ---\n${body.documentText}` }],
+        content: [
+          {
+            type: "text",
+            text: `${DOCUMENT_PROMPT}${body.images?.length ? `\n\n${DOCUMENT_IMAGE_NOTE}` : ""}\n\n--- DECK TEXT ---\n${body.documentText}`,
+          },
+          ...(body.images ?? []).map((url) => ({ type: "image_url" as const, image_url: { url } })),
+        ],
       },
     ],
   });

@@ -5,7 +5,8 @@ import { readDocx } from "@/lib/documentIntake/docx";
 import { readXlsx } from "@/lib/documentIntake/xlsx";
 import { itemsToLines, readPdf } from "@/lib/documentIntake/pdf";
 import { extractContent, readDocument } from "@/lib/documentIntake/readDocument";
-import { planChunks, renderSlide, slideLabel } from "@/lib/documentIntake/chunking";
+import { planChunks, renderSlide, slideLabel, splitChunk } from "@/lib/documentIntake/chunking";
+import { flagTitlesNotFromOneLine } from "@/lib/documentIntake/verify";
 import { DocumentReadError } from "@/lib/documentIntake/pptx";
 import {
   documentExtension,
@@ -13,7 +14,7 @@ import {
   stripDocumentExtension,
   unitPlural,
 } from "@/lib/documentIntake/fileTypes";
-import { DOCUMENT_PROMPT } from "@/lib/initiative-intake-prompt";
+import { DOCUMENT_IMAGE_NOTE, DOCUMENT_PROMPT } from "@/lib/initiative-intake-prompt";
 
 const W = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"';
 const p = (t: string, extra = "") => `<w:p><w:pPr>${extra}</w:pPr><w:r><w:t>${t}</w:t></w:r></w:p>`;
@@ -41,19 +42,29 @@ async function buildXlsx(sheets: { name: string; rows: (string | number)[][]; hi
 }
 
 /** A minimal valid one-or-more-page PDF; each line is [x, y, text]. */
-function buildPdf(pages: [number, number, string][][]): Uint8Array {
+function buildPdf(pages: [number, number, string][][], pictureOnPages: number[] = []): Uint8Array {
   const objs: string[] = [];
   const kids = pages.map((_, i) => `${4 + i * 2} 0 R`).join(" ");
   objs.push("<< /Type /Catalog /Pages 2 0 R >>");
   objs.push(`<< /Type /Pages /Kids [${kids}] /Count ${pages.length} >>`);
   objs.push("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>");
+  const imageObj = 4 + pages.length * 2;
   pages.forEach((lines, i) => {
-    const content = lines.map(([x, y, t]) => `BT /F1 12 Tf ${x} ${y} Td (${t}) Tj ET`).join("\n");
+    const pic = pictureOnPages.includes(i + 1);
+    const content =
+      lines.map(([x, y, t]) => `BT /F1 12 Tf ${x} ${y} Td (${t}) Tj ET`).join("\n") +
+      (pic ? "\nq 200 0 0 200 72 400 cm /Im1 Do Q" : "");
     objs.push(
-      `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R >> >> /Contents ${5 + i * 2} 0 R >>`,
+      `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R >>${pic ? ` /XObject << /Im1 ${imageObj} 0 R >>` : ""} >> /Contents ${5 + i * 2} 0 R >>`,
     );
     objs.push(`<< /Length ${content.length} >>\nstream\n${content}\nendstream`);
   });
+  if (pictureOnPages.length > 0) {
+    const hex = "80".repeat(200 * 200) + ">";
+    objs.push(
+      `<< /Type /XObject /Subtype /Image /Width 200 /Height 200 /ColorSpace /DeviceGray /BitsPerComponent 8 /Filter /ASCIIHexDecode /Length ${hex.length} >>\nstream\n${hex}\nendstream`,
+    );
+  }
   let out = "%PDF-1.4\n";
   const offsets: number[] = [];
   objs.forEach((o, i) => {
@@ -175,8 +186,50 @@ describe("PDF reader", () => {
     expect(renderSlide(doc.slides[1])).toContain("Second page text");
   });
 
-  it("explains that a PDF without text is a scan, and rejects non-PDF bytes", async () => {
-    await expect(readPdf(buildPdf([[]]), "scan.pdf")).rejects.toThrow(/no selectable text/);
+  const fakePicture = (n: { count: number } = { count: 0 }) => async () => {
+    n.count += 1;
+    return "data:image/jpeg;base64,QUJD";
+  };
+  const LONG_LINES: [number, number, string][] = [700, 680, 660, 640].map((y) => [72, y, "This page has plenty of real text so it is read as text only."]);
+
+  it("renders a scanned page (no text) to a picture instead of failing", async () => {
+    const rendered = { count: 0 };
+    const doc = await readPdf(buildPdf([[]]), "scan.pdf", { render: fakePicture(rendered) });
+    expect(doc.slides[0].imageDataUrl).toMatch(/^data:image\/jpeg;base64,/);
+    expect(doc.slides[0].blocks).toEqual([]);
+    expect(renderSlide(doc.slides[0])).toContain("no selectable text");
+    expect(planChunks(doc).emptySlides).toEqual([]);
+    expect(rendered.count).toBe(1);
+  });
+
+  it("sends only the pages that need it as pictures: text pages stay text, picture pages get both", async () => {
+    const rendered = { count: 0 };
+    const pdf = buildPdf(
+      [LONG_LINES, LONG_LINES, LONG_LINES, []],
+      [2],
+    );
+    const doc = await readPdf(pdf, "mixed.pdf", { render: fakePicture(rendered) });
+    expect(doc.slides.map((s) => Boolean(s.imageDataUrl))).toEqual([false, true, false, true]);
+    expect(rendered.count).toBe(2);
+    // The picture page keeps its text as well as the picture.
+    expect(doc.slides[1].blocks).toHaveLength(1);
+    expect(renderSlide(doc.slides[1])).toContain("picture of this whole page is attached");
+  });
+
+  it("a sparse page (a cover or a chart with few words) is also sent as a picture", async () => {
+    const doc = await readPdf(buildPdf([[[72, 720, "Short title"]]]), "s.pdf", { render: fakePicture() });
+    expect(doc.slides[0].imageDataUrl).toBeDefined();
+    expect(doc.slides[0].blocks).toHaveLength(1);
+  });
+
+  it("without a way to draw pages, a page with no text is reported clearly", async () => {
+    await expect(readPdf(buildPdf([[]]), "scan.pdf", { render: null })).rejects.toThrow(/without text/);
+    // Text pages still read fine without a renderer.
+    const doc = await readPdf(buildPdf([LONG_LINES]), "t.pdf", { render: null });
+    expect(doc.slides[0].imageDataUrl).toBeUndefined();
+  });
+
+  it("rejects non-PDF bytes", async () => {
     await expect(readPdf(new TextEncoder().encode("not a pdf"), "a.pdf")).rejects.toThrow(/valid PDF/);
   });
 
@@ -230,5 +283,61 @@ describe("any file type through the same pipeline", () => {
 
   it("tells the model about every format in the prompt", () => {
     for (const word of ["PDF", "Word", "Excel", "[Sheet: name]"]) expect(DOCUMENT_PROMPT).toContain(word);
+  });
+});
+
+describe("page pictures through chunking, splitting and checks", () => {
+  const img = (page: number) => ({ page, dataUrl: `data:image/jpeg;base64,P${page}` });
+  const deck = {
+    name: "x.pdf",
+    unit: "page" as const,
+    slides: [
+      { number: 1, blocks: [{ kind: "text" as const, text: "Page one text" }], notes: "", pictureCount: 0 },
+      { number: 2, blocks: [{ kind: "text" as const, text: "Page two text" }], notes: "", pictureCount: 0, imageDataUrl: img(2).dataUrl },
+      { number: 3, blocks: [], notes: "", pictureCount: 0, imageDataUrl: img(3).dataUrl },
+      { number: 4, blocks: [{ kind: "text" as const, text: "Page four" }], notes: "", pictureCount: 0 },
+    ],
+  };
+
+  it("gives every picture page its own part with its picture, and keeps text pages together", () => {
+    const { chunks, emptySlides } = planChunks(deck);
+    expect(emptySlides).toEqual([]);
+    expect(chunks.map((c) => c.slideNumbers)).toEqual([[1], [2], [3], [4]]);
+    expect(chunks.map((c) => c.images?.map((i) => i.page))).toEqual([undefined, [2], [3], undefined]);
+  });
+
+  it("keeps each picture with its own page when a part is split", () => {
+    const text = [
+      "=== SLIDE 5 ===",
+      ...Array.from({ length: 30 }, (_, i) => `line ${i} of a long page`),
+      "=== SLIDE 6 ===",
+      ...Array.from({ length: 30 }, (_, i) => `row ${i} of the next page`),
+    ].join("\n");
+    const halves = splitChunk({ index: 0, total: 1, slideNumbers: [5, 6], text, images: [img(5), img(6)] });
+    expect(halves).not.toBeNull();
+    const [a, b] = halves!;
+    expect(a.images?.map((i) => i.page)).toEqual([5]);
+    expect(b.images?.map((i) => i.page)).toEqual([6]);
+    expect(a.text + "\n" + b.text).toContain("row 29");
+  });
+
+  it("does not flag a title read from a picture as 'not in the text'", () => {
+    const draft = (sourceSlides: number[]) =>
+      ({
+        sourceSlides,
+        title: { text: "Handwritten title", uncertain: [] },
+        methods: [],
+        nextActions: [],
+      }) as never;
+    const chunks = [{ text: "=== SLIDE 1 ===\nSomething else", images: [img(1)] }];
+    const flagged = (d: ReturnType<typeof draft>) =>
+      (flagTitlesNotFromOneLine([d], chunks)[0] as { title: { uncertain: string[] } }).title.uncertain;
+    expect(flagged(draft([1]))).toEqual([]);
+    expect(flagged(draft([2]))).toEqual(["Handwritten title"]);
+  });
+
+  it("tells the model how to use the pictures", () => {
+    expect(DOCUMENT_IMAGE_NOTE).toMatch(/rendered image of a whole page/);
+    expect(DOCUMENT_IMAGE_NOTE).toMatch(/read the picture/);
   });
 });

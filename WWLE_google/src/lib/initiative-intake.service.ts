@@ -59,7 +59,11 @@ async function postExtract(body: unknown, signal?: AbortSignal): Promise<Documen
 /** Sends one part of a document to the server. */
 export function extractDocumentChunk(chunk: DocumentChunk, signal?: AbortSignal): Promise<DocumentChunkResponse> {
   return postExtract(
-    { documentText: chunk.text, part: { index: chunk.index, total: chunk.total } },
+    {
+      documentText: chunk.text,
+      part: { index: chunk.index, total: chunk.total },
+      ...(chunk.images && chunk.images.length > 0 ? { images: chunk.images.map((i) => i.dataUrl) } : {}),
+    },
     signal,
   );
 }
