@@ -17,6 +17,8 @@ import {
   type IntakeDraftPayload,
 } from "@/lib/initiative-intake-prompt";
 import { draftFromDocumentPayload } from "@/lib/initiativeIntake";
+import { flagTitlesNotFromOneLine } from "@/lib/documentIntake/verify";
+import { DOCUMENT_PROMPT } from "@/lib/initiative-intake-prompt";
 import { groupDraftsBySource, type DraftRecord } from "@/lib/initiative-drafts";
 
 // ---------- helpers ----------
@@ -955,5 +957,38 @@ describe("a slow deck end to end", () => {
     expect(result.failures).toEqual([]);
     expect(result.initiatives.map((d) => d.title.text)).toEqual(["PHIL#1", "PHIL#2", "PHIL#3", "PHIL#4"]);
     for (const d of result.initiatives) expect(d.methods).toHaveLength(6);
+  });
+});
+
+// ---------- title safety ----------
+
+describe("flagTitlesNotFromOneLine", () => {
+  const chunks = [{ text: "=== SLIDE 3 ===\nPHIL#1 \u2013 Reduce food waste\nSupport local food banks with surplus product\nBackground text" }];
+
+  it("leaves a title that is one source line alone, ignoring dash style and spacing", () => {
+    const d = payload("PHIL#1 - Reduce   food waste");
+    expect(flagTitlesNotFromOneLine([d], chunks)[0].title.uncertain).toEqual([]);
+  });
+
+  it("flags a title glued together from two lines, and keeps its wording", () => {
+    const glued = "PHIL#1 \u2013 Reduce food waste Support local food banks with surplus product";
+    const [out] = flagTitlesNotFromOneLine([payload(glued)], chunks);
+    expect(out.title.text).toBe(glued);
+    expect(out.title.uncertain).toEqual([glued]);
+  });
+
+  it("does not flag twice and ignores drafts with no title", () => {
+    const glued = "Reduce food waste Support local";
+    const once = flagTitlesNotFromOneLine([payload(glued)], chunks);
+    expect(flagTitlesNotFromOneLine(once, chunks)[0].title.uncertain).toEqual([glued]);
+    expect(flagTitlesNotFromOneLine([payload("")], chunks)[0].title.uncertain).toEqual([]);
+  });
+});
+
+describe("document prompt", () => {
+  it("says the title is a single line and the Statement is neither title nor background", () => {
+    expect(DOCUMENT_PROMPT).toMatch(/single line that names the initiative/);
+    expect(DOCUMENT_PROMPT).toMatch(/never add another line or paragraph to the title/i);
+    expect(DOCUMENT_PROMPT).toMatch(/Statement line is NOT part of the title or the background/);
   });
 });

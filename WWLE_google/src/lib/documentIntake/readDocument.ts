@@ -7,6 +7,7 @@
 import type { DocumentChunkResponse, IntakeDraftPayload } from "@/lib/initiative-intake-prompt";
 import { planChunks, slideLabel, splitChunk, type DocumentChunk } from "./chunking";
 import { mergeChunkResults } from "./merge";
+import { flagTitlesNotFromOneLine } from "./verify";
 import { DocumentReadError, readPptx } from "./pptx";
 import {
   overallPercent,
@@ -98,7 +99,7 @@ export async function readChunks(
 
   const result: ReadDocumentResult = {
     name: meta.name,
-    initiatives: merged.initiatives,
+    initiatives: flagTitlesNotFromOneLine(merged.initiatives, chunks),
     totalSlides: meta.totalSlides,
     skippedSlides,
     unplaced: merged.unplaced,
