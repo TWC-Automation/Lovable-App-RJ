@@ -3,7 +3,14 @@ import { removeUnusedKpiFiles, type KpiImageRow } from "@/lib/kpiImages";
 import { createFileRoute, Link, useBlocker } from "@tanstack/react-router";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { AppHeader } from "@/components/AppHeader";
-import { StatusIcon, StatusPicker, type Status } from "@/components/status/StatusIcon";
+import {
+  NO_STATUS_LABEL,
+  NoStatusIcon,
+  StatusIcon,
+  StatusPicker,
+  type RowStatus,
+  type Status,
+} from "@/components/status/StatusIcon";
 import {
   CATEGORIES,
   parseResultBullets,
@@ -390,9 +397,9 @@ function EditorPage() {
           <div className="flex items-center justify-between">
             <Link
               to="/"
-              className="inline-flex items-center gap-1.5 text-xs font-semibold text-muted-foreground hover:text-foreground"
+              className="inline-flex items-center gap-2 rounded-lg border border-border bg-card px-4 py-2.5 text-base font-bold text-foreground shadow-sm transition hover:border-primary hover:bg-muted hover:text-primary"
             >
-              <ArrowLeft size={14} /> Back to dashboard
+              <ArrowLeft size={18} /> Back to dashboard
             </Link>
             <div className="flex items-center gap-2">
               <HelpHint topic="edit-mode" label="How editing works" />
@@ -482,6 +489,7 @@ function EditorPage() {
             title="Methods"
             helpTopic="methods"
             onAdd={isEditing ? addMethod : undefined}
+            addLabel="Add method"
           >
             <div className="-mx-2 overflow-x-auto px-2">
               <table className="w-full min-w-[900px] table-fixed text-sm lg:min-w-0">
@@ -597,6 +605,7 @@ function EditorPage() {
             title="Next Actions"
             helpTopic="next-actions"
             onAdd={isEditing ? addAction : undefined}
+            addLabel="Add next action"
           >
             <div className="-mx-2 overflow-x-auto px-2">
               <table className="w-full min-w-[900px] table-fixed text-sm lg:min-w-0">
@@ -865,12 +874,15 @@ function SectionCard({
   title,
   children,
   onAdd,
+  addLabel = "Add row",
   action,
   helpTopic,
 }: {
   title: string;
   children: React.ReactNode;
   onAdd?: () => void;
+  /** Text of the add button (defaults to "Add row"). */
+  addLabel?: string;
   /** Custom control rendered in the card header, in place of "Add row". */
   action?: React.ReactNode;
   /** Links a question mark in the heading to the matching guide topic. */
@@ -889,7 +901,7 @@ function SectionCard({
             onClick={onAdd}
             className="flex items-center gap-1.5 rounded-md border border-border px-2.5 py-1 text-xs font-semibold text-foreground hover:bg-muted"
           >
-            <Plus size={12} /> Add row
+            <Plus size={12} /> {addLabel}
           </button>
         )}
       </div>
@@ -1113,8 +1125,8 @@ function CompactStatus({
   disabled,
   grid,
 }: {
-  value: Status;
-  onChange: (s: Status) => void;
+  value: RowStatus;
+  onChange: (s: RowStatus) => void;
   disabled?: boolean;
   /** Lay the four icons out 2x2 to keep the column narrow. */
   grid?: boolean;
@@ -1122,6 +1134,18 @@ function CompactStatus({
   const opts: Status[] = ["on_track", "complete", "at_risk", "stopped"];
   return (
     <div className={grid ? "grid w-max grid-cols-2 gap-1" : "flex items-center gap-1"}>
+      {/* "No status" is only offered while editing (or shown when a row has none). */}
+      {(!disabled || value === "none") && (
+        <button
+          type="button"
+          onClick={() => !disabled && onChange("none")}
+          disabled={disabled}
+          className={`order-last rounded p-1 transition ${value === "none" ? "bg-foreground/10 ring-1 ring-foreground/30" : "opacity-40 hover:opacity-100"} ${disabled ? "cursor-default" : ""}`}
+          title={NO_STATUS_LABEL}
+        >
+          <NoStatusIcon size={18} />
+        </button>
+      )}
       {opts.map((s) => (
         <button
           key={s}

@@ -3,7 +3,7 @@
  * Drafts live only in the browser until they are published as initiatives.
  */
 
-import type { Status } from "@/components/status/StatusIcon";
+import type { RowStatus } from "@/components/status/StatusIcon";
 import type { IntakeDraftPayload, IntakeField, IntakeRow } from "@/lib/initiative-intake-prompt";
 
 export interface DraftField {
@@ -19,7 +19,7 @@ export interface DraftRow {
   description: DraftField;
   owner: DraftField;
   timing: DraftField;
-  status: Status;
+  status: RowStatus;
   /** Planning-template columns. */
   controlItem: DraftField;
   supportingMembers: DraftField;
@@ -75,7 +75,7 @@ const toRow = (prefix: string, r: IntakeRow): DraftRow => ({
   description: toField(r.description),
   owner: toField(r.owner),
   timing: toField(r.timing),
-  status: r.status as Status,
+  status: r.status as RowStatus,
   controlItem: toField(r.controlItem),
   supportingMembers: toField(r.supportingMembers),
   // Signatures cannot be read reliably, so sign offs stay blank for hand signing.

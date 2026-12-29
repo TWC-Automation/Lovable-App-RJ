@@ -1,6 +1,13 @@
 import { Plus, Trash2 } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { ALL_STATUSES, STATUS_META, StatusIcon, type Status } from "@/components/status/StatusIcon";
+import {
+  ALL_STATUSES,
+  NO_STATUS_LABEL,
+  NoStatusIcon,
+  STATUS_META,
+  StatusIcon,
+  type Status,
+} from "@/components/status/StatusIcon";
 import { CATEGORIES } from "@/lib/initiatives/model";
 import { PUBLISH_STATE_LABEL, type DraftPublishState } from "@/lib/initiative-drafts";
 import {
@@ -62,16 +69,24 @@ export function IntakeDraftCard({
 
   const rowSection = (key: "methods" | "nextActions", heading: string) => {
     const rows = draft[key];
+    const addLabel = key === "methods" ? "Add method" : "Add next action";
     return (
-      <div className="space-y-3">
-        <div className="flex items-center justify-between">
-          <h4 className="text-sm font-bold">{heading}</h4>
+      <div
+        className={cn(
+          "space-y-3 rounded-xl border p-4",
+          key === "nextActions"
+            ? "border-primary/40 bg-primary/5"
+            : "border-border bg-muted/30",
+        )}
+      >
+        <div className="flex items-center justify-between border-b border-border/70 pb-2">
+          <h4 className="kicker">{heading}</h4>
           <button
             type="button"
             onClick={() => setRows(key, [...rows, newRow()])}
-            className="inline-flex items-center gap-1 rounded-md border border-border px-2 py-1 text-xs font-semibold hover:bg-muted"
+            className="inline-flex items-center gap-1 rounded-md border border-border bg-background px-2.5 py-1 text-xs font-semibold hover:bg-muted"
           >
-            <Plus size={12} /> Add row
+            <Plus size={12} /> {addLabel}
           </button>
         </div>
         {rows.length === 0 && <p className="text-xs text-muted-foreground">No rows read.</p>}
@@ -155,6 +170,24 @@ export function IntakeDraftCard({
                         <StatusIcon status={s} size={16} />
                       </button>
                     ))}
+                    <button
+                      type="button"
+                      title={NO_STATUS_LABEL}
+                      onClick={() =>
+                        setRows(
+                          key,
+                          rows.map((r) => (r.id === row.id ? { ...r, status: "none" } : r)),
+                        )
+                      }
+                      className={cn(
+                        "rounded-md border p-1.5",
+                        row.status === "none"
+                          ? "border-foreground bg-muted"
+                          : "border-transparent hover:bg-muted",
+                      )}
+                    >
+                      <NoStatusIcon size={16} />
+                    </button>
                   </div>
                 </div>
               </div>

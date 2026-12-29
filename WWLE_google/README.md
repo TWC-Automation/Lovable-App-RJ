@@ -30,7 +30,7 @@ A quarterly initiatives tracker and presenter tool for Wonderful Pistachios & Al
 - **Styling:** Tailwind CSS v4 (via `src/styles.css` tokens) + shadcn/ui (Radix primitives)
 - **Data/UI libs:** TanStack Query, Recharts, Lucide icons, React Hook Form, Zod, Sonner
 - **Language:** TypeScript (strict)
-- **Backend:** Firebase App Hosting, Cloud Firestore, Firebase Auth, Cloud Storage, Vertex AI (Gemini)
+- **Backend:** a 2nd-gen Cloud Function (`wwle_initiatives_app`, Node 22) running the Nitro server behind Firebase Hosting, Realtime Database, Cloud Storage, Firebase Auth (Microsoft SSO), Secret Manager, Gemini (API key)
 
 ## Project Tracking & Status
 
@@ -67,12 +67,17 @@ npm run lint         # eslint
 ```
 
 ### Environment variables
-See `.env.example`. Firebase web config (`VITE_FIREBASE_*`) is public; server access to
-Firestore, Storage, Auth and Vertex AI uses the Google service account (no secrets).
+The Firebase web config is not stored in the repo: Hosting serves it at `/__/firebase/init.json`.
+Server secrets (`AR_LLM_KEY`, `WWLE_Session_Secret`, `FIREBASE_DATABASE_URL`,
+`FIREBASE_STORAGE_BUCKET`) are read at runtime from Secret Manager; an environment variable of the
+same name wins for local runs. See **DEPLOY.md**.
 
 ### Deployment
-Runs entirely on Google: Firebase App Hosting + Firestore + Firebase Auth + Cloud Storage +
-Gemini on Vertex AI. Step-by-step in **DEPLOY.md**.
+Runs entirely on Google: Firebase Hosting (static files) in front of a 2nd-gen Cloud Function
+(`wwle_initiatives_app`, codebase `wwle_initiatives`) that serves the app, plus Realtime Database,
+Cloud Storage, Firebase Auth (Microsoft SSO only) and Gemini. Dev deploys from the `Dev` branch and
+Prod from `main` (GitHub Actions). Build with `NITRO_PRESET=node-server`. Step-by-step in
+**DEPLOY.md**.
 
 ---
 

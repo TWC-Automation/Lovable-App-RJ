@@ -19,7 +19,7 @@ export const STATUS_SORT: Record<Status, number> = {
 };
 
 /** Statuses that get the expanded, emphasised row treatment. */
-export function isException(status: Status): boolean {
+export function isException(status: Status | "none"): status is "stopped" | "at_risk" {
   return status === "stopped" || status === "at_risk";
 }
 
@@ -266,7 +266,7 @@ export function collectFlaggedMethods(initiatives: readonly Initiative[]): Flagg
       status: initiative.overallStatus,
       color: NEUTRAL_COLORS[0],
       methods: initiative.methods
-        .filter((method) => isException(method.status))
+        .flatMap((method) => (isException(method.status) ? [{ ...method, status: method.status }] : []))
         .map((method) => ({
           id: method.id,
           status: method.status,

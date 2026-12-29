@@ -1,13 +1,15 @@
 import { z } from "zod";
 
 const statusSchema = z.enum(["complete", "on_track", "at_risk", "stopped"]);
+/** Methods / Next Actions rows may also have no status ("none": shown blank). */
+const rowStatusSchema = z.enum(["complete", "on_track", "at_risk", "stopped", "none"]);
 
 const shortText = z.string().trim().max(200);
 const longText = z.string().trim().max(8000);
 
 export const methodSchema = z.object({
   id: z.string().min(1).max(64),
-  status: statusSchema,
+  status: rowStatusSchema,
   description: longText,
   owner: shortText,
   timing: shortText,
@@ -22,7 +24,7 @@ export const nextActionSchema = z.object({
   description: longText,
   owner: shortText,
   due: shortText,
-  status: statusSchema.default("on_track"),
+  status: rowStatusSchema.default("on_track"),
   timingAlert: z.boolean().optional(),
 });
 

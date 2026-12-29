@@ -30,7 +30,7 @@ A quarterly initiatives tracker and presenter tool for Wonderful Pistachios & Al
 - **Styling:** Tailwind CSS v4 (via `src/styles.css` tokens) + shadcn/ui (Radix primitives)
 - **Data/UI libs:** TanStack Query, Recharts, Lucide icons, React Hook Form, Zod, Sonner
 - **Language:** TypeScript (strict)
-- **Target runtime:** Edge (Cloudflare Workers compatible)
+- **Runtime:** Node (Nitro `node-server` preset) inside a 2nd-gen Cloud Function behind Firebase Hosting; see `WWLE_google/DEPLOY.md`
 
 ## Project Tracking & Status
 
@@ -74,7 +74,9 @@ When Lovable Cloud is enabled, the following will be wired automatically:
 - Server: `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`, `SUPABASE_SERVICE_ROLE_KEY`
 
 ### Deployment
-Deploy via the Lovable **Publish** action. The app targets an edge runtime (Cloudflare Workers compatible) and ships as a standard TanStack Start production build.
+The app now lives in `WWLE_google/` and runs on Google Cloud: Firebase Hosting plus a 2nd-gen Cloud
+Function (`wwle_initiatives_app`). GitHub Actions deploys `Dev` to the Dev project and `main` to
+Prod. The Lovable/Supabase notes in this file are historical. See `WWLE_google/DEPLOY.md`.
 
 ---
 

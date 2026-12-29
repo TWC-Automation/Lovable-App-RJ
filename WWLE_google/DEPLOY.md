@@ -28,7 +28,7 @@ that server inside the function and forwards requests to it (request bodies are 
 installed by Cloud Build from `functions/package.json`; the traced `node_modules` is not shipped.
 
 The old Cloud Run service `wwle-initiatives` (Dockerfile, no longer deployed by CI) is left in place
-in Dev until the function is confirmed, then it can be deleted.
+in Dev, now unused. The function is verified on Dev and Prod, so it can be deleted.
 
 ## Secrets (Secret Manager, same names in each project)
 
@@ -58,8 +58,17 @@ Functions Admin, Service Account User, Cloud Build Editor and Firebase Hosting A
    (`<project-number>-compute@developer.gserviceaccount.com`) has `secretAccessor`, RTDB access
    and `storage.objectAdmin` on the bucket.
 4. Firebase Console > Authentication: Microsoft provider enabled (prod Azure app, with admin
-   consent in the tenant), and `wwle-initiatives.web.app` in Authorized domains.
-5. Hosting site `wwle-initiatives` exists. The first push to `main` deploys it.
+   consent in the tenant), `wwle-initiatives.web.app` in Authorized domains, and the Azure redirect
+   URI `https://automation-prod-8eed4.firebaseapp.com/__/auth/handler` added.
+5. Firebase Console > Project settings > Your apps: a Web app (`WWLE-Initiatives`) linked to the
+   Hosting site `wwle-initiatives`. Without it `/__/firebase/init.json` has no `appId` and the
+   Microsoft button stays hidden (the file is cached for up to an hour; a Hosting redeploy
+   refreshes it).
+6. Hosting site `wwle-initiatives` exists. The first push to `main` deploys it.
+
+The Prod workflow passes `--force` (still limited by `--only` to this codebase and function): without
+it the deploy errors at the end because Prod has no Artifact Registry cleanup policy. This is the
+same as the Wonderful-AI-Website repo. It sets a cleanup policy on the shared `us-central1` repo.
 
 ## First run
 
