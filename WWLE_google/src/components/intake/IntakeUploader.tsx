@@ -45,7 +45,7 @@ export function IntakeUploader({
       const valid = files.filter((f) => extensionFor(f) !== null);
       const documents = files.filter((f) => !valid.includes(f) && isSupportedDocument(f));
       if (valid.length + documents.length !== files.length) {
-        setError("Only PNG, JPG or WebP images, or PowerPoint (.pptx) files, can be uploaded.");
+        setError("Only PNG, JPG or WebP images, or PowerPoint, PDF, Word (.docx) or Excel (.xlsx) files, can be uploaded. Older .ppt, .doc and .xls files need to be saved in the newer format first.");
       } else {
         setError(null);
       }
@@ -83,7 +83,7 @@ export function IntakeUploader({
           <>
             <ImagePlus size={28} className="mx-auto text-muted-foreground" />
             <p className="mt-2 text-sm font-semibold">
-              Drop photos of the planning sheets or a PowerPoint deck here, paste a screenshot, or
+              Drop photos of the planning sheets, or a PowerPoint, PDF, Word or Excel file, here, paste a screenshot, or
             </p>
             <button
               type="button"

@@ -6,6 +6,7 @@
  * half. A single slide that is too big for one chunk is split by lines instead.
  */
 
+import type { DocumentUnit } from "./fileTypes";
 import type { DeckContent, DeckSlide } from "./pptx";
 
 /** Characters of slide text per request. Output size, not input, drives the time. */
@@ -123,11 +124,11 @@ export function planChunks(
 }
 
 /** "slides 3–5" / "slide 7" label for messages. */
-export function slideLabel(slideNumbers: number[]): string {
+export function slideLabel(slideNumbers: number[], unit: DocumentUnit = "slide"): string {
   const unique = [...new Set(slideNumbers)].sort((a, b) => a - b);
   if (unique.length === 0) return "";
-  if (unique.length === 1) return `slide ${unique[0]}`;
-  return `slides ${unique[0]}–${unique[unique.length - 1]}`;
+  if (unique.length === 1) return `${unit} ${unique[0]}`;
+  return `${unit}s ${unique[0]}–${unique[unique.length - 1]}`;
 }
 
 /** A part shorter than this is not split further. */

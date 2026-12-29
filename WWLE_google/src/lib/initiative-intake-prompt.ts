@@ -177,10 +177,12 @@ function parseJsonWith<S extends z.ZodTypeAny>(content: string, schema: S): z.in
 }
 
 export const DOCUMENT_PROMPT = [
-  "You are reading the text of part of a PowerPoint deck for a corporate initiative tracker.",
+  "You are reading the text of part of a document (a PowerPoint deck, PDF, Word file or Excel workbook) for a corporate initiative tracker.",
   "The text is marked with '=== SLIDE n ===' headings; tables appear between [TABLE] and [/TABLE]",
-  "with one row per line and cells separated by ' | '.",
-  "Do not assume any fixed layout: a deck may have one initiative per slide, one initiative over",
+  "with one row per line and cells separated by ' | '. The numbered headings are slides of a deck,",
+  "pages of a PDF, sections of a Word file or sheets of a workbook (a sheet's name is on a",
+  "'[Sheet: name]' line). In a PDF, ' | ' between words on a line marks a gap that is usually a column.",
+  "Do not assume any fixed layout: a file may have one initiative per slide, one initiative over",
   "several slides, several initiatives on one slide, or slides with no initiative at all (cover,",
   "agenda, thank-you). Work out which initiatives are present from the content.",
   "Use only what is written. Never invent content. Copy wording exactly.",

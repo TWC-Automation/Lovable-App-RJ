@@ -564,8 +564,8 @@ describe("readDocument", () => {
       return response([]);
     };
     await expect(
-      readDocument({ name: "a.docx", arrayBuffer: async () => new ArrayBuffer(4) }, { call }),
-    ).rejects.toThrow(/\.pptx/);
+      readDocument({ name: "a.doc", arrayBuffer: async () => new ArrayBuffer(4) }, { call }),
+    ).rejects.toThrow(/PowerPoint/i);
     const blank = await buildPptx([{ xml: "" }]);
     await expect(
       readDocument(

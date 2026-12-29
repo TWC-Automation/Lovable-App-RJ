@@ -1,5 +1,5 @@
 /**
- * Reads everything the user ticked in one go (photos and/or PowerPoint decks) and returns
+ * Reads everything the user ticked in one go (photos and/or documents (PowerPoint, PDF, Word, Excel)) and returns
  * one combined set of drafts. A file that cannot be read never stops the others: it is
  * reported in the notes and the rest carry on.
  */
@@ -13,6 +13,7 @@ import {
   type ReadProgress,
 } from "./readDocument";
 import { DocumentReadError } from "./pptx";
+import { stripDocumentExtension, type DocumentUnit } from "./fileTypes";
 import { runChunks, type RunOptions } from "./runner";
 
 export interface DeckFile {
@@ -27,6 +28,7 @@ export interface DeckNote {
   name: string;
   drafts: number;
   totalSlides: number;
+  unit: DocumentUnit;
   skippedSlides: number[];
   unplaced: string[];
   failureSummary: string[];
@@ -54,7 +56,7 @@ const photoLabel = (n: number) => `${n} photo${n === 1 ? "" : "s"}`;
 
 /** Name for the tab that holds the drafts of one combined read. */
 export function readSetLabel(deckNames: string[], imageCount: number): string {
-  const parts = deckNames.map((n) => n.replace(/\.pptx$/i, ""));
+  const parts = deckNames.map(stripDocumentExtension);
   if (imageCount > 0) parts.push(photoLabel(imageCount));
   return parts.join(" + ");
 }
@@ -114,6 +116,7 @@ export async function readSources(
         name: deck.name,
         drafts: 0,
         totalSlides: 0,
+        unit: "slide",
         skippedSlides: [],
         unplaced: [],
         failureSummary: [`Not read: ${stoppedReason}`],
@@ -136,7 +139,7 @@ export async function readSources(
           ),
       });
     } catch (error) {
-      // An unreadable file (not a real .pptx, empty, too big) is reported; the others go on.
+      // An unreadable file (not a real document, empty, too big) is reported; the others go on.
       const message =
         error instanceof DocumentReadError || error instanceof Error ? error.message : "Could not read this file.";
       decks.push({
@@ -144,6 +147,7 @@ export async function readSources(
         name: deck.name,
         drafts: 0,
         totalSlides: 0,
+        unit: "slide",
         skippedSlides: [],
         unplaced: [],
         failureSummary: [message],
@@ -164,6 +168,7 @@ export async function readSources(
       name: deck.name,
       drafts: result.initiatives.length,
       totalSlides: result.totalSlides,
+      unit: result.unit,
       skippedSlides: result.skippedSlides,
       unplaced: result.unplaced,
       failureSummary: result.failureSummary,

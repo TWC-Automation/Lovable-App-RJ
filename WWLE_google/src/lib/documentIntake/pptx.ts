@@ -5,6 +5,7 @@
  */
 
 import JSZip from "jszip";
+import type { DocumentUnit } from "./fileTypes";
 
 export const MAX_DECK_BYTES = 30 * 1024 * 1024;
 export const MAX_DECK_SLIDES = 200;
@@ -25,6 +26,8 @@ export interface DeckSlide {
 
 export interface DeckContent {
   name: string;
+  /** What the numbered pieces are (slides, pages, sections, sheets). Default: slide. */
+  unit?: DocumentUnit;
   slides: DeckSlide[];
 }
 
@@ -197,5 +200,5 @@ export async function readPptx(data: ArrayBuffer | Uint8Array, name: string): Pr
     const { blocks, pictureCount } = xml ? parseSlideXml(xml) : { blocks: [], pictureCount: 0 };
     slides.push({ number: i + 1, blocks, notes: await notesFor(zip, paths[i]), pictureCount });
   }
-  return { name, slides };
+  return { name, unit: "slide", slides };
 }

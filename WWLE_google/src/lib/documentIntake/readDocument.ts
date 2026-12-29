@@ -8,7 +8,19 @@ import type { DocumentChunkResponse, IntakeDraftPayload } from "@/lib/initiative
 import { planChunks, slideLabel, splitChunk, type DocumentChunk } from "./chunking";
 import { mergeChunkResults } from "./merge";
 import { flagTitlesNotFromOneLine } from "./verify";
-import { DocumentReadError, readPptx } from "./pptx";
+import { DocumentReadError, readPptx, type DeckContent } from "./pptx";
+import { readDocx } from "./docx";
+import { readPdf } from "./pdf";
+import { readXlsx } from "./xlsx";
+import {
+  DOCUMENT_ACCEPT,
+  DOCUMENT_EXTENSIONS,
+  MAX_DOCUMENT_CHUNKS,
+  documentExtension,
+  isSupportedDocument,
+  stripDocumentExtension,
+  type DocumentUnit,
+} from "./fileTypes";
 import {
   overallPercent,
   progressMessage,
@@ -19,14 +31,7 @@ import {
   type RunStage,
 } from "./runner";
 
-export const DOCUMENT_EXTENSIONS = ["pptx"] as const;
-export const DOCUMENT_ACCEPT =
-  ".pptx,application/vnd.openxmlformats-officedocument.presentationml.presentation";
-
-export function isSupportedDocument(file: { name: string }): boolean {
-  const ext = file.name.split(".").pop()?.toLowerCase() ?? "";
-  return (DOCUMENT_EXTENSIONS as readonly string[]).includes(ext);
-}
+export { DOCUMENT_ACCEPT, DOCUMENT_EXTENSIONS, isSupportedDocument, stripDocumentExtension };
 
 export interface ReadProgress {
   stage: RunStage;
@@ -39,6 +44,8 @@ export interface ReadDocumentResult {
   name: string;
   initiatives: IntakeDraftPayload[];
   totalSlides: number;
+  /** What the numbers are: slides, pages, sections or sheets. */
+  unit: DocumentUnit;
   /** Slides with no initiative content (empty, or judged to be cover/agenda slides). */
   skippedSlides: number[];
   /** Text the AI saw but could not place in a field. */
@@ -79,7 +86,7 @@ const reporter = (deps: ReadDeps) => (stage: RunStage, progress: RunProgress = E
 export async function readChunks(
   chunks: DocumentChunk[],
   deps: ReadDeps,
-  meta: { name: string; totalSlides: number; emptySlides: number[] },
+  meta: { name: string; totalSlides: number; emptySlides: number[]; unit?: DocumentUnit },
 ): Promise<ReadDocumentResult> {
   const report = reporter(deps);
   const run = await runChunks(chunks, deps.call, {
@@ -97,8 +104,10 @@ export async function readChunks(
   const skippedSlides = [...new Set([...meta.emptySlides, ...merged.skippedSlides])].sort((a, b) => a - b);
   const failedChunks = run.failures.map((f) => f.chunk);
 
+  const unit = meta.unit ?? "slide";
   const result: ReadDocumentResult = {
     name: meta.name,
+    unit,
     initiatives: flagTitlesNotFromOneLine(merged.initiatives, chunks),
     totalSlides: meta.totalSlides,
     skippedSlides,
@@ -106,7 +115,7 @@ export async function readChunks(
     failures: run.failures,
     failedChunks,
     failureSummary: run.failures.map(
-      (f) => `Could not read ${slideLabel(f.slideNumbers)} (${f.message}).`,
+      (f) => `Could not read ${slideLabel(f.slideNumbers, unit)} (${f.message}).`,
     ),
     stoppedReason: run.stoppedReason,
   };
@@ -114,22 +123,41 @@ export async function readChunks(
   return result;
 }
 
+/** Reads a file of any supported type into numbered pieces of text. */
+export async function extractContent(file: {
+  name: string;
+  arrayBuffer(): Promise<ArrayBuffer>;
+}): Promise<DeckContent> {
+  const ext = documentExtension(file);
+  if (!ext) {
+    throw new DocumentReadError(
+      "Only PowerPoint (.pptx), PDF, Word (.docx) and Excel (.xlsx) files can be read here. Older .ppt, .doc and .xls files need to be saved in the newer format first.",
+    );
+  }
+  const data = await file.arrayBuffer();
+  if (ext === "pptx") return readPptx(data, file.name);
+  if (ext === "pdf") return readPdf(data, file.name);
+  if (ext === "docx") return readDocx(data, file.name);
+  return readXlsx(data, file.name);
+}
+
 export async function readDocument(
   file: { name: string; arrayBuffer(): Promise<ArrayBuffer> },
   deps: ReadDeps,
 ): Promise<ReadDocumentResult> {
   reporter(deps)("reading");
-  if (!isSupportedDocument(file)) {
-    throw new DocumentReadError("Only PowerPoint (.pptx) files can be read here.");
-  }
-  const deck = await readPptx(await file.arrayBuffer(), file.name);
-  const plan = planChunks(deck);
+  const content = await extractContent(file);
+  const plan = planChunks(content);
   if (plan.chunks.length === 0) {
     throw new DocumentReadError("There is no text in this file to read.");
   }
+  if (plan.chunks.length > MAX_DOCUMENT_CHUNKS) {
+    throw new DocumentReadError("This file is too long to read in one go. Split it into smaller files.");
+  }
   return readChunks(plan.chunks, deps, {
     name: file.name,
-    totalSlides: deck.slides.length,
+    totalSlides: content.slides.length,
     emptySlides: plan.emptySlides,
+    unit: content.unit ?? "slide",
   });
 }

@@ -13,6 +13,7 @@ import {
   type Initiative,
   type InitiativeContent,
 } from "@/lib/initiatives/model";
+import { stripDocumentExtension } from "@/lib/documentIntake/fileTypes";
 import { readyToPublish, unresolvedCount, type IntakeDraft } from "@/lib/initiativeIntake";
 
 export interface DraftRecord {
@@ -173,7 +174,7 @@ export function groupDraftsBySource(records: DraftRecord[]): DraftSourceGroup[] 
         : key.startsWith("set:")
           ? (rows[0].draft.readSet?.label ?? "Combined files")
           : key.startsWith("doc:")
-            ? (rows[0].draft.sourceDoc?.name.replace(/\.pptx$/i, "") ?? "Document")
+            ? (stripDocumentExtension(rows[0].draft.sourceDoc?.name ?? "") || "Document")
             : pillarLabel(rows[0]);
     const count = (seen.get(base) ?? 0) + 1;
     seen.set(base, count);

@@ -26,6 +26,7 @@ import {
 import { IntakeProgress } from "@/components/intake/IntakeProgress";
 import type { DocumentChunk } from "@/lib/documentIntake/chunking";
 import { readChunks } from "@/lib/documentIntake/readDocument";
+import { unitPlural } from "@/lib/documentIntake/fileTypes";
 import { readSetLabel, readSources, type DeckNote } from "@/lib/documentIntake/readSources";
 import {
   applySnipToGroup,
@@ -366,7 +367,7 @@ function InitiativeBuilderPage() {
           call: extractDocumentChunk,
           onProgress: (p) => setDocRun({ name: note.name, percent: p.percent, message: p.message }),
         },
-        { name: note.name, totalSlides: note.totalSlides, emptySlides: [] },
+        { name: note.name, totalSlides: note.totalSlides, emptySlides: [], unit: note.unit },
       );
       await addDrafts(
         result.initiatives.map((p) =>
@@ -591,8 +592,8 @@ function InitiativeBuilderPage() {
         <section className="mt-8 rounded-xl border border-border bg-card p-6 shadow-sm">
           <h2 className="text-lg font-bold">1 · Upload sheets</h2>
           <p className="mb-4 mt-1 text-sm text-muted-foreground">
-            Tick the files that belong together: photos of a sheet, a PowerPoint deck, or both for
-            the same initiatives. Everything ticked is read as one output; files you leave unticked
+            Tick the files that belong together: photos of a sheet, or a PowerPoint, PDF, Word or Excel
+            file, or a mix for the same initiatives. Everything ticked is read as one output; files you leave unticked
             are not read.
           </p>
           <IntakeUploader
@@ -627,7 +628,7 @@ function InitiativeBuilderPage() {
               )}
             </button>
             <span className="text-xs text-muted-foreground">
-              A sheet or deck with several initiatives produces several drafts. If a photo and a deck
+              A file with several initiatives produces several drafts. If a photo and a document
               describe the same initiative, they are joined into one draft.
             </span>
           </div>
@@ -891,7 +892,7 @@ function DocumentReadNotes({
               <p className="font-semibold">
                 {unreadable
                   ? `${note.name} could not be read.`
-                  : `${note.name}: ${note.drafts} initiative${note.drafts === 1 ? "" : "s"} read from ${note.totalSlides} slide${note.totalSlides === 1 ? "" : "s"}.`}
+                  : `${note.name}: ${note.drafts} initiative${note.drafts === 1 ? "" : "s"} read from ${note.totalSlides} ${unitPlural(note.unit, note.totalSlides)}.`}
               </p>
               <button
                 type="button"
@@ -910,7 +911,7 @@ function DocumentReadNotes({
             )}
             {note.skippedSlides.length > 0 && (
               <p className="mt-2 text-muted-foreground">
-                No initiative content on slide{note.skippedSlides.length === 1 ? "" : "s"}{" "}
+                No initiative content on {unitPlural(note.unit, note.skippedSlides.length)}{" "}
                 {note.skippedSlides.join(", ")}. Those were skipped.
               </p>
             )}
