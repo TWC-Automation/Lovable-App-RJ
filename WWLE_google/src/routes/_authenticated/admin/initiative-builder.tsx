@@ -16,7 +16,17 @@ import { PublishDraftYearDialog } from "@/components/intake/PublishDraftYearDial
 import { MissingSourcePicturesPanel } from "@/components/intake/MissingSourcePicturesPanel";
 import { DraftHomePreviewDialog } from "@/components/intake/DraftHomePreviewDialog";
 import { TemplateSheetMenu } from "@/components/export/TemplateSheetMenu";
-import { draftFromPayload, unresolvedCount, type IntakeDraft } from "@/lib/initiativeIntake";
+import {
+  draftFromDocumentPayload,
+  draftFromPayload,
+  newDocumentId,
+  unresolvedCount,
+  type IntakeDraft,
+} from "@/lib/initiativeIntake";
+import { IntakeProgress } from "@/components/intake/IntakeProgress";
+import type { DocumentChunk } from "@/lib/documentIntake/chunking";
+import { readChunks, readDocument, type ReadDocumentResult } from "@/lib/documentIntake/readDocument";
+import type { IntakeDraftPayload } from "@/lib/initiative-intake-prompt";
 import {
   applySnipToGroup,
   applyPillarDetailsToGroup,
@@ -37,7 +47,7 @@ import {
   publishDraftYear,
   upsertDraft,
 } from "@/lib/initiative-drafts.functions";
-import { extractInitiativesFromImages } from "@/lib/initiative-intake.service";
+import { extractDocumentChunk, extractInitiativesFromImages } from "@/lib/initiative-intake.service";
 import { deleteIntakeFiles, signedIntakeUrl, uploadIntakeFile } from "@/lib/intakeImages";
 import { listPublishedSourcePaths } from "@/lib/published-export.functions";
 import { fetchInitiatives, INITIATIVES_QUERY_KEY } from "@/lib/initiatives/service";
@@ -91,6 +101,10 @@ function InitiativeBuilderPage() {
   const [uploading, setUploading] = useState(false);
   const [extracting, setExtracting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [docRun, setDocRun] = useState<{ name: string; percent: number; message: string } | null>(
+    null,
+  );
+  const [docNotes, setDocNotes] = useState<DocNotes | null>(null);
   const [records, setRecords] = useState<DraftRecord[]>([]);
   const [activeDraftId, setActiveDraftId] = useState<string | null>(null);
   const [focusNote, setFocusNote] = useState<string | null>(null);
@@ -265,6 +279,109 @@ function InitiativeBuilderPage() {
       console.error(e);
       setError(e instanceof Error ? e.message : "Could not read these images.");
     } finally {
+      setExtracting(false);
+    }
+  };
+
+  /** Adds drafts read from a document as new records (one tab per upload) and saves them. */
+  const addDocumentDrafts = async (
+    payloads: IntakeDraftPayload[],
+    doc: { id: string; name: string },
+  ) => {
+    if (payloads.length === 0) return;
+    const created = payloads.map((p) => draftFromDocumentPayload(p, doc));
+    const newRecords: DraftRecord[] = created.map((draft) => ({
+      id: "",
+      targetYear: year,
+      draft,
+      sourcePaths: [],
+      publishedSlug: null,
+      publishedAt: null,
+      updatedAt: new Date().toISOString(),
+    }));
+    setRecords((prev) => [...prev, ...newRecords]);
+    setActiveDraftId(created[0].id);
+    setActiveTab(`doc:${doc.id}`);
+    newRecords.forEach(queueSave);
+    await autosave.current!.flush();
+  };
+
+  const noteFromResult = (
+    result: ReadDocumentResult,
+    doc: { id: string; name: string },
+    previous?: DocNotes,
+  ): DocNotes => ({
+    docId: doc.id,
+    name: doc.name,
+    drafts: (previous?.drafts ?? 0) + result.initiatives.length,
+    totalSlides: result.totalSlides,
+    skippedSlides: previous?.skippedSlides ?? result.skippedSlides,
+    unplaced: [...new Set([...(previous?.unplaced ?? []), ...result.unplaced])],
+    failureSummary: result.failureSummary,
+    failedChunks: result.failedChunks,
+    stoppedReason: result.stoppedReason,
+  });
+
+  const runDocument = async (file: File) => {
+    const doc = { id: newDocumentId(), name: file.name };
+    setDocRun({ name: file.name, percent: 0, message: "Reading the file…" });
+    try {
+      const result = await readDocument(file, {
+        call: extractDocumentChunk,
+        onProgress: (p) => setDocRun({ name: file.name, percent: p.percent, message: p.message }),
+      });
+      await addDocumentDrafts(result.initiatives, doc);
+      setDocNotes(noteFromResult(result, doc));
+      if (result.initiatives.length > 0) {
+        toast.success(
+          `Read ${result.initiatives.length} initiative${result.initiatives.length === 1 ? "" : "s"} from ${file.name}. Review the highlighted items.`,
+        );
+      } else if (result.failures.length === 0) {
+        setError(`No initiative could be found in ${file.name}.`);
+      }
+    } catch (e) {
+      console.error(e);
+      setError(e instanceof Error ? e.message : `Could not read ${file.name}.`);
+    } finally {
+      setDocRun(null);
+    }
+  };
+
+  const handleDocuments = async (files: File[]) => {
+    if (extracting || docRun) return;
+    setExtracting(true);
+    setError(null);
+    setDocNotes(null);
+    try {
+      for (const file of files) await runDocument(file);
+    } finally {
+      setExtracting(false);
+    }
+  };
+
+  /** Last resort after the automatic attempts: send only the parts that still failed. */
+  const retryFailedParts = async () => {
+    const notes = docNotes;
+    if (!notes || notes.failedChunks.length === 0 || extracting) return;
+    setExtracting(true);
+    setError(null);
+    setDocRun({ name: notes.name, percent: 0, message: "Trying the missing parts again…" });
+    try {
+      const result = await readChunks(
+        notes.failedChunks,
+        {
+          call: extractDocumentChunk,
+          onProgress: (p) => setDocRun({ name: notes.name, percent: p.percent, message: p.message }),
+        },
+        { name: notes.name, totalSlides: notes.totalSlides, emptySlides: [] },
+      );
+      await addDocumentDrafts(result.initiatives, { id: notes.docId, name: notes.name });
+      setDocNotes(noteFromResult(result, { id: notes.docId, name: notes.name }, notes));
+    } catch (e) {
+      console.error(e);
+      setError(e instanceof Error ? e.message : "Could not read the missing parts.");
+    } finally {
+      setDocRun(null);
       setExtracting(false);
     }
   };
@@ -467,6 +584,7 @@ function InitiativeBuilderPage() {
             selectedPaths={selectedPaths}
             uploading={uploading}
             onFiles={(files) => void handleFiles(files)}
+            onDocuments={(files) => void handleDocuments(files)}
             onToggle={(path) =>
               setSelectedPaths((prev) =>
                 prev.includes(path) ? prev.filter((p) => p !== path) : [...prev, path],
@@ -496,7 +614,22 @@ function InitiativeBuilderPage() {
               A sheet with several initiatives produces several drafts.
             </span>
           </div>
+          {docRun && (
+            <IntakeProgress
+              fileName={docRun.name}
+              percent={docRun.percent}
+              message={docRun.message}
+            />
+          )}
           {error && <p className="mt-3 text-sm font-semibold text-destructive">{error}</p>}
+          {docNotes && !docRun && (
+            <DocumentReadNotes
+              notes={docNotes}
+              busy={extracting}
+              onRetry={() => void retryFailedParts()}
+              onDismiss={() => setDocNotes(null)}
+            />
+          )}
         </section>
 
         {draftsQuery.isLoading && (
@@ -705,6 +838,88 @@ function InitiativeBuilderPage() {
           onConfirm={(confirmYear) => publishMut.mutate(confirmYear)}
         />
       </div>
+    </div>
+  );
+}
+
+interface DocNotes {
+  docId: string;
+  name: string;
+  drafts: number;
+  totalSlides: number;
+  skippedSlides: number[];
+  unplaced: string[];
+  failureSummary: string[];
+  failedChunks: DocumentChunk[];
+  stoppedReason: string | null;
+}
+
+/** What the document read did and did not use, so nothing is dropped silently. */
+function DocumentReadNotes({
+  notes,
+  busy,
+  onRetry,
+  onDismiss,
+}: {
+  notes: DocNotes;
+  busy: boolean;
+  onRetry: () => void;
+  onDismiss: () => void;
+}) {
+  const failed = notes.failedChunks.length > 0;
+  return (
+    <div
+      className={`mt-4 rounded-lg border p-4 text-sm ${failed ? "border-destructive/40 bg-destructive/5" : "border-border bg-muted/30"}`}
+    >
+      <div className="flex items-start justify-between gap-3">
+        <p className="font-semibold">
+          {notes.name}: {notes.drafts} initiative{notes.drafts === 1 ? "" : "s"} read from{" "}
+          {notes.totalSlides} slide{notes.totalSlides === 1 ? "" : "s"}.
+        </p>
+        <button
+          type="button"
+          onClick={onDismiss}
+          className="shrink-0 text-xs font-semibold text-muted-foreground underline"
+        >
+          Dismiss
+        </button>
+      </div>
+      {notes.skippedSlides.length > 0 && (
+        <p className="mt-2 text-muted-foreground">
+          No initiative content on slide{notes.skippedSlides.length === 1 ? "" : "s"}{" "}
+          {notes.skippedSlides.join(", ")}. Those were skipped.
+        </p>
+      )}
+      {notes.unplaced.length > 0 && (
+        <div className="mt-2">
+          <p className="font-semibold">Text that could not be placed. Please check it:</p>
+          <ul className="mt-1 list-disc space-y-0.5 pl-5 text-muted-foreground">
+            {notes.unplaced.map((text) => (
+              <li key={text}>{text}</li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {failed && (
+        <div className="mt-2">
+          <p className="font-semibold text-destructive">
+            Some parts could not be read after several automatic attempts:
+          </p>
+          <ul className="mt-1 list-disc space-y-0.5 pl-5">
+            {notes.failureSummary.map((line) => (
+              <li key={line}>{line}</li>
+            ))}
+          </ul>
+          <button
+            type="button"
+            onClick={onRetry}
+            disabled={busy}
+            className="mt-2 rounded-md border border-border bg-background px-3 py-1.5 text-xs font-bold hover:bg-muted disabled:opacity-50"
+          >
+            Try the missing parts again
+          </button>
+        </div>
+      )}
     </div>
   );
 }

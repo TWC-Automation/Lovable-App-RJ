@@ -28,9 +28,9 @@ export function InitiativeCard({ initiative, linked = true }: Props) {
       </div>
       <h3 className="text-base font-bold leading-tight text-foreground">{initiative.title}</h3>
       {background && <p className="line-clamp-3 text-sm text-muted-foreground">{background}</p>}
-      <div className="mt-auto flex items-center justify-between border-t border-border pt-3 text-xs">
-        <span className="font-semibold text-foreground">{initiative.leader}</span>
-        <span className="text-muted-foreground">
+      <div className="mt-auto flex items-center justify-between gap-4 border-t border-border pt-3 text-xs">
+        <span className="shrink-0 font-semibold text-foreground">{initiative.leader}</span>
+        <span className="min-w-0 break-words text-right text-muted-foreground">
           Updated {initiative.updatedAt}
           {initiative.updatedBy ? ` by ${initiative.updatedBy}` : ""}
         </span>

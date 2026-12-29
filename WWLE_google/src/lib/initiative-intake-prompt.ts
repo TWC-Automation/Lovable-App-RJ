@@ -8,6 +8,8 @@ import { z } from "zod";
 export const ILLEGIBLE_MARKER = "[illegible]";
 
 const STATUS_VALUES = ["complete", "on_track", "at_risk", "stopped"] as const;
+/** Rows may also have no status at all (shown blank). */
+const ROW_STATUS_VALUES = [...STATUS_VALUES, "none"] as const;
 
 /** Pillar ids accepted from the model; mirrors CATEGORIES in initiatives/model.ts. */
 export const INTAKE_CATEGORY_IDS = [
@@ -88,7 +90,7 @@ const rowSchema = z.object({
   controlItem: fieldSchema.optional().default(emptyField),
   supportingMembers: fieldSchema.optional().default(emptyField),
   signOffs: fieldSchema.optional().default(emptyField),
-  status: z.enum(STATUS_VALUES).optional().default("on_track"),
+  status: z.enum(ROW_STATUS_VALUES).optional().default("on_track"),
 });
 
 const unit = z.coerce
@@ -112,6 +114,8 @@ export const kpiBoxSchema = z
 
 const draftSchema = z.object({
   sourceImages: z.array(z.number().int().min(0).max(19)).max(20).optional(),
+  /** Document reads: the 1-based slide numbers this initiative came from. */
+  sourceSlides: z.array(z.number().int().min(1).max(1000)).max(100).optional(),
   title: fieldSchema,
   category: z.string().trim().default(""),
   subgroup: z.string().trim().default(""),
@@ -140,6 +144,19 @@ export type IntakeResponse = z.infer<typeof intakeResponseSchema>;
  * surface an error rather than publish a partial draft.
  */
 export function parseIntakeResponse(content: string): IntakeResponse | null {
+  const parsed = parseJsonWith(content, intakeResponseSchema);
+  return parsed ? { initiatives: cleanCategories(parsed.initiatives) } : null;
+}
+
+/** A category the app does not know about is dropped rather than trusted. */
+function cleanCategories<T extends { category: string }>(initiatives: T[]): T[] {
+  return initiatives.map((d) => ({
+    ...d,
+    category: (INTAKE_CATEGORY_IDS as readonly string[]).includes(d.category) ? d.category : "",
+  }));
+}
+
+function parseJsonWith<S extends z.ZodTypeAny>(content: string, schema: S): z.infer<S> | null {
   const trimmed = content.trim();
   const candidates: string[] = [];
   const fenced = trimmed.match(/```(?:json)?\s*([\s\S]*?)```/);
@@ -150,20 +167,84 @@ export function parseIntakeResponse(content: string): IntakeResponse | null {
 
   for (const candidate of candidates) {
     try {
-      const parsed = intakeResponseSchema.safeParse(JSON.parse(candidate));
-      if (parsed.success) {
-        // A category the app does not know about is dropped rather than trusted.
-        const initiatives = parsed.data.initiatives.map((d) => ({
-          ...d,
-          category: (INTAKE_CATEGORY_IDS as readonly string[]).includes(d.category)
-            ? d.category
-            : "",
-        }));
-        return { initiatives };
-      }
+      const parsed = schema.safeParse(JSON.parse(candidate));
+      if (parsed.success) return parsed.data;
     } catch {
       // try the next candidate
     }
   }
   return null;
+}
+
+export const DOCUMENT_PROMPT = [
+  "You are reading the text of part of a PowerPoint deck for a corporate initiative tracker.",
+  "The text is marked with '=== SLIDE n ===' headings; tables appear between [TABLE] and [/TABLE]",
+  "with one row per line and cells separated by ' | '.",
+  "Do not assume any fixed layout: a deck may have one initiative per slide, one initiative over",
+  "several slides, several initiatives on one slide, or slides with no initiative at all (cover,",
+  "agenda, thank-you). Work out which initiatives are present from the content.",
+  "Use only what is written. Never invent content. Copy wording exactly.",
+  "Text in angle brackets or square brackets such as <Type Method Here>, <insert if applicable> or",
+  "[Last Name] is an unfilled template placeholder, not content: treat that field as empty. A slide",
+  "whose title is only a placeholder has no initiative yet; list it in skippedSlides.",
+  "When a slide has two tables with the same columns, the first is Methods and the second is",
+  "Next Actions, even if the second is not labelled. Use any heading or label near a table when there is one.",
+  "",
+  'For every text value return {"text":"...","uncertain":["..."]}. "uncertain" lists exact substrings',
+  "of \"text\" you are unsure belong in that field; leave it as an empty array when you are sure.",
+  "",
+  "Fields per initiative:",
+  "- sourceSlides: array of the slide numbers (from the headings) this initiative was read from.",
+  "- title: the full initiative title, word for word. Never shorten or summarize it.",
+  '- category: one of "safety", "people", "customers", "improvement", "philanthropy". Use "" if unclear.',
+  '- subgroup: e.g. "Operations", "Commercial", or "".',
+  "- leader: the person accountable for the initiative, or empty text.",
+  "- background: why this work exists (Background / Statement), as written.",
+  "- pillarGoal: the pillar goal statement if the slide has one (a 'Goal' header), else empty.",
+  "- pillarKpis: the pillar KPIs if present, else empty.",
+  "- pillarKpiBox: always null.",
+  "- methods: rows of the Methods table. Each row has description (the Method), controlItem,",
+  "  owner (Who / Method Leader), timing, supportingMembers and status. Leave unused fields empty.",
+  "- nextActions: rows of the Next Actions table with the same shape.",
+  '- status is one of "complete", "on_track", "at_risk", "stopped" only when the text states it',
+  '  (for example the words On Track or At Risk). Otherwise use "none". Never guess a status.',
+  "  timing is copied exactly as written (a date, or a phrase such as Q3).",
+  "",
+  "Never return a goal field. Ignore any sign-off or signature columns.",
+  "",
+  "Also return:",
+  "- skippedSlides: slide numbers that have no initiative content (cover, agenda, closing slides).",
+  "- unplaced: short quotes of any meaningful text you could not place into a field, so a person",
+  "  can check it. Use an empty array if everything was placed.",
+  "",
+  "This is only part of a longer deck. If an initiative looks cut off at the start or end, still",
+  "return what is present for it.",
+  "Respond with JSON only, no prose and no code fences, in the form:",
+  '{"initiatives":[{"sourceSlides":[1],"title":{"text":"","uncertain":[]},"category":"","subgroup":"",',
+  '"leader":{"text":"","uncertain":[]},"background":{"text":"","uncertain":[]},',
+  '"pillarGoal":{"text":"","uncertain":[]},"pillarKpis":{"text":"","uncertain":[]},"pillarKpiBox":null,',
+  '"methods":[{"description":{"text":"","uncertain":[]},"controlItem":{"text":"","uncertain":[]},',
+  '"owner":{"text":"","uncertain":[]},"timing":{"text":"","uncertain":[]},',
+  '"supportingMembers":{"text":"","uncertain":[]},"status":"none"}],',
+  '"nextActions":[{"description":{"text":"","uncertain":[]},"owner":{"text":"","uncertain":[]},',
+  '"timing":{"text":"","uncertain":[]},"status":"none"}]}],"skippedSlides":[],"unplaced":[]}',
+  'If this part has no initiative, respond with {"initiatives":[],"skippedSlides":[...],"unplaced":[]}.',
+].join("\n");
+
+export const documentChunkResponseSchema = z.object({
+  initiatives: z.array(draftSchema).max(20),
+  skippedSlides: z.array(z.number().int().min(1).max(1000)).max(1000).optional().default([]),
+  unplaced: z
+    .array(z.string().trim().max(500))
+    .max(50)
+    .optional()
+    .default([]),
+});
+
+export type DocumentChunkResponse = z.infer<typeof documentChunkResponseSchema>;
+
+/** Parses one chunk's model output; null when nothing usable can be read. */
+export function parseDocumentChunkResponse(content: string): DocumentChunkResponse | null {
+  const parsed = parseJsonWith(content, documentChunkResponseSchema);
+  return parsed ? { ...parsed, initiatives: cleanCategories(parsed.initiatives) } : null;
 }

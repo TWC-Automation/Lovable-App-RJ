@@ -32,6 +32,8 @@ export interface IntakeDraft {
   /** Storage paths of the images this draft was read from. */
   sourcePaths: string[];
   sourceAttribution?: "exact" | "batch";
+  /** Set when the draft was read from a document (e.g. a PowerPoint) instead of photos. */
+  sourceDoc?: SourceDoc;
   title: DraftField;
   category: string;
   subgroup: string;
@@ -45,6 +47,15 @@ export interface IntakeDraft {
   pillarKpiSnip?: KpiSnip | null;
   methods: DraftRow[];
   nextActions: DraftRow[];
+}
+
+/** The uploaded file a draft was read from. The file itself is not stored. */
+export interface SourceDoc {
+  /** Shared by every draft from the same upload; groups them into one tab. */
+  id: string;
+  name: string;
+  /** 1-based slide numbers the draft was read from. */
+  slides: number[];
 }
 
 export interface KpiSnip {
@@ -116,6 +127,21 @@ export function draftFromPayload(payload: IntakeDraftPayload, sourcePaths: strin
     nextActions: payload.nextActions.map((r) => toRow("na", r)),
   };
 }
+
+/** Draft from a document read: no source pictures, but it remembers its file and slides. */
+export function draftFromDocumentPayload(
+  payload: IntakeDraftPayload,
+  doc: { id: string; name: string },
+): IntakeDraft {
+  return {
+    ...draftFromPayload({ ...payload, sourceImages: undefined, pillarKpiBox: null }, []),
+    sourceAttribution: undefined,
+    sourceDoc: { id: doc.id, name: doc.name, slides: payload.sourceSlides ?? [] },
+  };
+}
+
+/** New id shared by all drafts of one document upload. */
+export const newDocumentId = (): string => nextId("doc");
 
 /**
  * A flag stays unresolved while its text is still present in the field and the

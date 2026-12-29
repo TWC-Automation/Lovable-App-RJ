@@ -1,6 +1,11 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { z } from "zod";
-import { INTAKE_PROMPT, parseIntakeResponse } from "@/lib/initiative-intake-prompt";
+import {
+  DOCUMENT_PROMPT,
+  INTAKE_PROMPT,
+  parseDocumentChunkResponse,
+  parseIntakeResponse,
+} from "@/lib/initiative-intake-prompt";
 
 const bodySchema = z.object({
   /** Storage paths inside the private initiative-intake bucket. */
@@ -8,6 +13,34 @@ const bodySchema = z.object({
   /** Optional follow-up instruction, e.g. "re-read the Methods column". */
   hint: z.string().trim().max(500).optional(),
 });
+
+/** One part of a document (PowerPoint text read in the browser). */
+const documentBodySchema = z.object({
+  documentText: z.string().min(1).max(40_000),
+  /** Where this part sits in the file, for the log only. */
+  part: z.object({ index: z.number().int().min(0), total: z.number().int().min(1) }).optional(),
+});
+
+/**
+ * Firebase Hosting cuts a request off at 60 s, so the AI call must give up before that and
+ * answer with a clean 504 the browser can retry.
+ */
+const DOCUMENT_AI_TIMEOUT_MS = 40_000;
+
+/** Document parts are sent a few at a time, so they get a per-minute allowance instead. */
+const documentCalls = new Map<string, number[]>();
+const DOCUMENT_CALLS_PER_MINUTE = 40;
+
+function allowDocumentCall(userId: string, now: number): boolean {
+  const recent = (documentCalls.get(userId) ?? []).filter((t) => now - t < 60_000);
+  if (recent.length >= DOCUMENT_CALLS_PER_MINUTE) {
+    documentCalls.set(userId, recent);
+    return false;
+  }
+  recent.push(now);
+  documentCalls.set(userId, recent);
+  return true;
+}
 
 const BUCKET = "initiative-intake";
 const PATH_RE = /^[A-Za-z0-9._/-]+\.(png|jpg|jpeg|webp)$/;
@@ -53,6 +86,21 @@ export const Route = createFileRoute("/api/initiative-intake/extract")({
         if (!isAdmin) return new Response("Forbidden", { status: 403 });
 
         const now = Date.now();
+
+        let rawBody: unknown;
+        try {
+          rawBody = await request.json();
+        } catch {
+          return new Response("Invalid request body", { status: 400 });
+        }
+
+        if (rawBody && typeof rawBody === "object" && "documentText" in rawBody) {
+          const doc = documentBodySchema.safeParse(rawBody);
+          if (!doc.success) return new Response("Invalid request body", { status: 400 });
+          if (!allowDocumentCall(userId, now)) return new Response("Too many requests", { status: 429 });
+          return extractFromDocumentText(ai!, aiChat, doc.data);
+        }
+
         const previous = lastCall.get(userId) ?? 0;
         if (now - previous < MIN_INTERVAL_MS) {
           return new Response("Too many requests", { status: 429 });
@@ -61,7 +109,7 @@ export const Route = createFileRoute("/api/initiative-intake/extract")({
 
         let parsedBody: z.infer<typeof bodySchema>;
         try {
-          parsedBody = bodySchema.parse(await request.json());
+          parsedBody = bodySchema.parse(rawBody);
         } catch {
           return new Response("Invalid request body", { status: 400 });
         }
@@ -142,3 +190,46 @@ export const Route = createFileRoute("/api/initiative-intake/extract")({
     },
   },
 });
+
+async function extractFromDocumentText(
+  ai: ReturnType<typeof import("@/lib/ai.server").getAiConfig>,
+  aiChat: typeof import("@/lib/ai.server").aiChat,
+  body: z.infer<typeof documentBodySchema>,
+): Promise<Response> {
+  const started = Date.now();
+  const upstream = await aiChat(ai, {
+    model: ai.model("intake"),
+    timeoutMs: DOCUMENT_AI_TIMEOUT_MS,
+    json: true,
+    messages: [
+      {
+        role: "user",
+        content: [{ type: "text", text: `${DOCUMENT_PROMPT}\n\n--- DECK TEXT ---\n${body.documentText}` }],
+      },
+    ],
+  });
+
+  if (!upstream.ok) {
+    const text = await upstream.text().catch(() => "");
+    console.error("[initiative-intake/extract] document upstream error", upstream.status, text.slice(0, 300));
+    const message =
+      upstream.status === 429
+        ? "AI service is rate limited. Try again shortly."
+        : upstream.status === 504
+          ? "The AI took too long on this part."
+          : "Could not read this part of the file.";
+    return new Response(message, { status: upstream.status });
+  }
+
+  const payload = (await upstream.json()) as { choices?: { message?: { content?: string } }[] };
+  const content = payload.choices?.[0]?.message?.content ?? "";
+  const result = parseDocumentChunkResponse(content);
+  if (!result) {
+    console.error("[initiative-intake/extract] unparseable document output", content.slice(0, 300));
+    return new Response("The AI response could not be read.", { status: 502 });
+  }
+  console.info(
+    `[initiative-intake/extract] document part ${body.part ? `${body.part.index + 1}/${body.part.total}` : "?"} ok in ${Date.now() - started} ms`,
+  );
+  return Response.json(result);
+}

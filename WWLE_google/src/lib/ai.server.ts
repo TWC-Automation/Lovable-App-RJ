@@ -146,19 +146,36 @@ function errorStatus(e: unknown): number {
     (e as { status?: number; code?: number })?.status ?? (e as { code?: number })?.code;
   if (status === 429 || status === 8) return 429; // RESOURCE_EXHAUSTED
   if (status === 404) return 404;
+  if (isTimeout(e)) return 504;
   return 502;
+}
+
+/** True when a call was cut off by its time limit (the SDK aborts the request). */
+function isTimeout(e: unknown): boolean {
+  const name = (e as { name?: string })?.name ?? "";
+  const msg = String((e as { message?: string })?.message ?? e).toLowerCase();
+  return name === "AbortError" || /abort|timed out|timeout|deadline/.test(msg);
 }
 
 function errorResponse(scope: string, e: unknown): Response {
   console.error(`[ai:${scope}]`, e);
   const status = errorStatus(e);
-  return new Response(status === 429 ? "rate limited" : "AI request failed", { status });
+  const message =
+    status === 429 ? "rate limited" : status === 504 ? "AI request timed out" : "AI request failed";
+  return new Response(message, { status });
 }
 
 /** Text generation. Resolves to an OpenAI-shaped JSON Response. */
 export async function aiChat(
   ai: AiConfig,
-  body: { model: string; messages: ChatMessage[] },
+  body: {
+    model: string;
+    messages: ChatMessage[];
+    /** Per-attempt time limit; the request is cancelled and answered with 504 past it. */
+    timeoutMs?: number;
+    /** Ask for a JSON-only answer. */
+    json?: boolean;
+  },
 ): Promise<Response> {
   try {
     const { system, contents } = await toGemini(body.messages);
@@ -169,7 +186,11 @@ export async function aiChat(
       (await genai()).models.generateContent({
         model,
         contents,
-        config: system ? { systemInstruction: system } : undefined,
+        config: {
+          ...(system ? { systemInstruction: system } : {}),
+          ...(body.timeoutMs ? { httpOptions: { timeout: body.timeoutMs } } : {}),
+          ...(body.json ? { responseMimeType: "application/json" } : {}),
+        },
       }),
     );
     const text = res.text ?? "";
