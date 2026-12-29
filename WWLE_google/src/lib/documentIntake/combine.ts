@@ -8,8 +8,8 @@
  * and nothing is attached to the wrong initiative on a guess.
  */
 
-import type { IntakeDraftPayload } from "@/lib/initiative-intake-prompt";
-import { mergeTwo, titleKey } from "./merge";
+import type { IntakeDraftPayload, IntakeRow } from "@/lib/initiative-intake-prompt";
+import { mergeTwo, norm, pickField, titleKey } from "./merge";
 
 export interface SourceDocRef {
   id: string;
@@ -39,6 +39,45 @@ export function sameInitiative(a: string, b: string): boolean {
   return short.length >= MIN_CONTAINED_CHARS && long.includes(short);
 }
 
+/** One row seen in two sources: fill blanks from the other, keep both texts when they differ. */
+function mergeRow(a: IntakeRow, b: IntakeRow): IntakeRow {
+  const status = a.status === "none" ? b.status : a.status;
+  const statusClash = a.status !== "none" && b.status !== "none" && a.status !== b.status;
+  const description = statusClash
+    ? // the row keeps the first source's status; flagging the row asks the reviewer to confirm it
+      { ...a.description, uncertain: [...new Set([...a.description.uncertain, a.description.text])] }
+    : a.description;
+  return {
+    ...a,
+    description,
+    owner: pickField(a.owner, b.owner, " / "),
+    timing: pickField(a.timing, b.timing, " / "),
+    controlItem: pickField(a.controlItem, b.controlItem, " / "),
+    supportingMembers: pickField(a.supportingMembers, b.supportingMembers, " / "),
+    status,
+  };
+}
+
+/**
+ * Rows of a photo and a deck for the same initiative: a method with the same description is
+ * the same row (fields merged); every other row of either source is kept.
+ */
+export function mergeSourceRows(deckRows: IntakeRow[], photoRows: IntakeRow[]): IntakeRow[] {
+  const out = [...deckRows];
+  const matched = new Set<number>();
+  for (const row of photoRows) {
+    const key = norm(row.description);
+    const at = key ? deckRows.findIndex((r, i) => !matched.has(i) && norm(r.description) === key) : -1;
+    if (at === -1) {
+      out.push(row);
+    } else {
+      matched.add(at);
+      out[at] = mergeRow(out[at], row);
+    }
+  }
+  return out;
+}
+
 export function combineSources(
   deckDrafts: { payload: IntakeDraftPayload; doc: SourceDocRef }[],
   imagePayloads: IntakeDraftPayload[],
@@ -61,7 +100,7 @@ export function combineSources(
     matchedByImage.add(at);
     combined[at] = {
       ...combined[at],
-      payload: mergeTwo(combined[at].payload, image),
+      payload: mergeTwo(combined[at].payload, image, mergeSourceRows),
       fromImages: true,
     };
   }

@@ -36,7 +36,7 @@ export function titleKey(title: string): string {
     .trim();
 }
 
-const norm = (f: IntakeField): string => f.text.trim().replace(/\s+/g, " ").toLowerCase();
+export const norm = (f: IntakeField): string => f.text.trim().replace(/\s+/g, " ").toLowerCase();
 
 /** Every column, so only true duplicates match. */
 const rowIdentity = (row: IntakeRow): string =>
@@ -51,7 +51,7 @@ const union = (...lists: string[][]): string[] => [...new Set(lists.flat())];
  * Keeps both texts when they differ, and flags the joined field so a person checks it.
  * `separator` is a line break for prose and a slash for short values like names.
  */
-function pickField(a: IntakeField, b: IntakeField, separator: string): IntakeField {
+export function pickField(a: IntakeField, b: IntakeField, separator: string): IntakeField {
   const ta = a.text.trim();
   const tb = b.text.trim();
   const uncertain = union(a.uncertain, b.uncertain);
@@ -72,7 +72,11 @@ function mergeRows(a: IntakeRow[], b: IntakeRow[]): IntakeRow[] {
   return [...a, ...b.filter((row) => !inFirst.has(rowIdentity(row)))];
 }
 
-export function mergeTwo(a: IntakeDraftPayload, b: IntakeDraftPayload): IntakeDraftPayload {
+export function mergeTwo(
+  a: IntakeDraftPayload,
+  b: IntakeDraftPayload,
+  rows: (x: IntakeRow[], y: IntakeRow[]) => IntakeRow[] = mergeRows,
+): IntakeDraftPayload {
   const sourceImages = [...new Set([...(a.sourceImages ?? []), ...(b.sourceImages ?? [])])].sort(
     (x, y) => x - y,
   );
@@ -93,8 +97,8 @@ export function mergeTwo(a: IntakeDraftPayload, b: IntakeDraftPayload): IntakeDr
     goal: pickField(a.goal, b.goal, "\n"),
     pillarGoal: pickField(a.pillarGoal, b.pillarGoal, "\n"),
     pillarKpis: pickField(a.pillarKpis, b.pillarKpis, "\n"),
-    methods: mergeRows(a.methods, b.methods),
-    nextActions: mergeRows(a.nextActions, b.nextActions),
+    methods: rows(a.methods, b.methods),
+    nextActions: rows(a.nextActions, b.nextActions),
   };
 }
 

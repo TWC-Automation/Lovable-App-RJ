@@ -360,3 +360,61 @@ describe("merging short values", () => {
     expect(d.payload.background.text).toBe("Surplus is discarded. Pantries report shortages.");
   });
 });
+
+describe("the same method in a photo and a deck", () => {
+  const full = (description: string, extra: Partial<IntakeDraftPayload["methods"][number]> = {}) => ({
+    ...row(description),
+    ...extra,
+  });
+
+  it("becomes one row with the blanks filled in, and other rows of both sources are kept", () => {
+    const deck = [
+      {
+        doc: doc(),
+        payload: payload("Reduce food waste", {
+          methods: [
+            full("Partner with 10 partners", { owner: field("Rivera"), status: "none" }),
+            full("Track results in a dashboard", { owner: field("Patel"), status: "none" }),
+          ],
+        }),
+      },
+    ];
+    const photo = payload("Reduce food waste", {
+      sourceImages: [0],
+      methods: [
+        full("partner with 10 partners", { timing: field("Q2"), status: "on_track" }),
+        full("Run a staff pantry drive", { owner: field("Okafor"), timing: field("Q4"), status: "at_risk" }),
+      ],
+    });
+    const [d] = combineSources(deck, [photo]);
+    expect(d.payload.methods.map((m) => m.description.text)).toEqual([
+      "Partner with 10 partners",
+      "Track results in a dashboard",
+      "Run a staff pantry drive",
+    ]);
+    const first = d.payload.methods[0];
+    expect(first.owner.text).toBe("Rivera"); // from the deck
+    expect(first.timing.text).toBe("Q2"); // filled in from the photo
+    expect(first.status).toBe("on_track"); // deck had none
+  });
+
+  it("flags the row for review when both sources give different statuses", () => {
+    const [d] = combineSources(
+      [{ doc: doc(), payload: payload("Reduce food waste", { methods: [{ ...row("Do the thing"), status: "complete" }] }) }],
+      [payload("Reduce food waste", { sourceImages: [0], methods: [{ ...row("Do the thing"), status: "at_risk" }] })],
+    );
+    expect(d.payload.methods).toHaveLength(1);
+    expect(d.payload.methods[0].status).toBe("complete"); // first source (the deck) wins...
+    expect(d.payload.methods[0].description.uncertain).toEqual(["Do the thing"]); // ...but a person is asked to confirm
+  });
+
+  it("does not use one photo row for two deck rows", () => {
+    const [d] = combineSources(
+      [{ doc: doc(), payload: payload("Reduce food waste", { methods: [row("Train staff"), row("Train staff")] }) }],
+      [payload("Reduce food waste", { sourceImages: [0], methods: [{ ...row("Train staff"), timing: field("Q1") }] })],
+    );
+    expect(d.payload.methods).toHaveLength(2);
+    expect(d.payload.methods[0].timing.text).toBe("Q1");
+    expect(d.payload.methods[1].timing.text).toBe("");
+  });
+});
