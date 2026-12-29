@@ -16,7 +16,18 @@ import { PublishDraftYearDialog } from "@/components/intake/PublishDraftYearDial
 import { MissingSourcePicturesPanel } from "@/components/intake/MissingSourcePicturesPanel";
 import { DraftHomePreviewDialog } from "@/components/intake/DraftHomePreviewDialog";
 import { TemplateSheetMenu } from "@/components/export/TemplateSheetMenu";
-import { draftFromPayload, unresolvedCount, type IntakeDraft } from "@/lib/initiativeIntake";
+import {
+  draftFromSources,
+  newDocumentId,
+  unresolvedCount,
+  type IntakeDraft,
+  type ReadSet,
+} from "@/lib/initiativeIntake";
+import { IntakeProgress } from "@/components/intake/IntakeProgress";
+import type { DocumentChunk } from "@/lib/documentIntake/chunking";
+import { readChunks } from "@/lib/documentIntake/readDocument";
+import { unitPlural } from "@/lib/documentIntake/fileTypes";
+import { readSetLabel, readSources, type DeckNote } from "@/lib/documentIntake/readSources";
 import {
   applySnipToGroup,
   applyPillarDetailsToGroup,
@@ -37,7 +48,7 @@ import {
   publishDraftYear,
   upsertDraft,
 } from "@/lib/initiative-drafts.functions";
-import { extractInitiativesFromImages } from "@/lib/initiative-intake.service";
+import { extractDocumentChunk, extractImagesChunk } from "@/lib/initiative-intake.service";
 import { deleteIntakeFiles, signedIntakeUrl, uploadIntakeFile } from "@/lib/intakeImages";
 import { listPublishedSourcePaths } from "@/lib/published-export.functions";
 import { fetchInitiatives, INITIATIVES_QUERY_KEY } from "@/lib/initiatives/service";
@@ -91,6 +102,10 @@ function InitiativeBuilderPage() {
   const [uploading, setUploading] = useState(false);
   const [extracting, setExtracting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [docRun, setDocRun] = useState<{ name: string; percent: number; message: string } | null>(
+    null,
+  );
+  const [docNotes, setDocNotes] = useState<DocNotes[]>([]);
   const [records, setRecords] = useState<DraftRecord[]>([]);
   const [activeDraftId, setActiveDraftId] = useState<string | null>(null);
   const [focusNote, setFocusNote] = useState<string | null>(null);
@@ -206,6 +221,8 @@ function InitiativeBuilderPage() {
   const removeUpload = async (path: string) => {
     setUploads((prev) => prev.filter((u) => u.path !== path));
     setSelectedPaths((prev) => prev.filter((p) => p !== path));
+    // A deck is only held in this browser tab, so there is nothing stored to delete.
+    if (path.startsWith("doc:")) return;
     // Drafts made from this picture still show it, so only delete unused files.
     if (isPathInUse(records, path)) return;
     // Pictures frozen in a published copy back the Export downloads.
@@ -232,39 +249,155 @@ function InitiativeBuilderPage() {
     }
   };
 
-  const extract = async () => {
-    if (selectedPaths.length === 0 || extracting) return;
+  const selectedUploads = uploads.filter((u) => selectedPaths.includes(u.path));
+  const selectedImagePaths = selectedUploads.filter((u) => u.kind !== "document").map((u) => u.path);
+  const selectedDecks = selectedUploads.filter((u) => u.kind === "document" && u.file);
+
+  /** Decks are read in this browser tab, so they join the tray without being uploaded. */
+  const handleDocuments = (files: File[]) => {
+    const added: IntakeUpload[] = files.map((file) => {
+      const docId = newDocumentId();
+      return { path: `doc:${docId}`, previewUrl: "", name: file.name, kind: "document", docId, file };
+    });
+    setUploads((prev) => [...prev, ...added]);
+    setSelectedPaths((prev) => [...prev, ...added.map((a) => a.path)]);
+  };
+
+  /** Adds drafts from a read as records, in order, and saves them one after another. */
+  const addDrafts = async (created: IntakeDraft[]) => {
+    if (created.length === 0) return;
+    const newRecords: DraftRecord[] = created.map((draft) => ({
+      id: "",
+      targetYear: year,
+      draft,
+      sourcePaths: draft.sourcePaths,
+      publishedSlug: null,
+      publishedAt: null,
+      updatedAt: new Date().toISOString(),
+    }));
+    setRecords((prev) => [...prev, ...newRecords]);
+    setActiveDraftId(created[0].id);
+    // Save straight away: new reads should survive a reload even unreviewed.
+    newRecords.forEach(queueSave);
+    await autosave.current!.flush();
+  };
+
+  /** Reads everything ticked in the tray (photos and/or decks) into one set of drafts. */
+  const readSelection = async () => {
+    if (extracting || selectedUploads.length === 0) return;
+    if (selectedImagePaths.length > 6) {
+      setError("Select at most 6 photos at a time.");
+      return;
+    }
+    const imagePaths = selectedImagePaths;
+    const decks = selectedDecks.map((u) => ({
+      id: u.docId ?? u.path,
+      name: u.name,
+      arrayBuffer: () => u.file!.arrayBuffer(),
+    }));
+    const runName =
+      decks.length === 1 && imagePaths.length === 0
+        ? decks[0].name
+        : `${selectedUploads.length} files`;
     setExtracting(true);
     setError(null);
+    setDocNotes([]);
+    setDocRun({ name: runName, percent: 0, message: "Starting…" });
     try {
-      const result = await extractInitiativesFromImages(selectedPaths);
-      if (result.initiatives.length === 0) {
-        setError("No initiative could be read from these images. Try a clearer photo.");
-        return;
+      const result = await readSources(
+        { imagePaths, decks },
+        {
+          callChunk: extractDocumentChunk,
+          callImages: extractImagesChunk,
+          onProgress: (p) => setDocRun({ name: runName, percent: p.percent, message: p.message }),
+        },
+      );
+
+      // Several files read together share one tab; a single deck or a set of photos keeps its own.
+      const readSet: ReadSet | undefined =
+        decks.length >= 1 && imagePaths.length + decks.length > 1
+          ? { id: newDocumentId(), label: readSetLabel(decks.map((d) => d.name), imagePaths.length) }
+          : undefined;
+      const created = result.drafts.map((d) =>
+        draftFromSources(d.payload, {
+          imagePaths,
+          fromImages: d.fromImages,
+          doc: d.doc,
+          readSet,
+        }),
+      );
+      await addDrafts(created);
+      if (created.length > 0) {
+        setActiveTab(
+          readSet
+            ? `set:${readSet.id}`
+            : decks.length === 1 && imagePaths.length === 0
+              ? `doc:${decks[0].id}`
+              : imagePaths.join("|"),
+        );
+        toast.success(
+          `Read ${created.length} initiative${created.length === 1 ? "" : "s"} into the ${year} draft. Review the highlighted items.`,
+        );
       }
-      const created = result.initiatives.map((p) => draftFromPayload(p, selectedPaths));
-      const newRecords: DraftRecord[] = created.map((draft) => ({
-        id: "",
-        targetYear: year,
-        draft,
-        sourcePaths: draft.sourcePaths,
-        publishedSlug: null,
-        publishedAt: null,
-        updatedAt: new Date().toISOString(),
-      }));
-      setRecords((prev) => [...prev, ...newRecords]);
-      setActiveDraftId(created[0].id);
-      setActiveTab(selectedPaths.join("|"));
-      // Save straight away: new reads should survive a reload even unreviewed.
-      newRecords.forEach(queueSave);
-      await autosave.current!.flush();
-      toast.success(
-        `Read ${created.length} initiative${created.length === 1 ? "" : "s"} into the ${year} draft. Review the highlighted items.`,
+      setDocNotes(result.decks.map((n) => ({ ...n, readSet })));
+      if (result.imageError) {
+        setError(`Could not read the photos: ${result.imageError}`);
+      } else if (created.length === 0 && decks.length === 0) {
+        setError("No initiative could be read from these images. Try a clearer photo.");
+      }
+    } catch (e) {
+      console.error(e);
+      setError(e instanceof Error ? e.message : "Could not read these files.");
+    } finally {
+      setDocRun(null);
+      setExtracting(false);
+    }
+  };
+
+  /** Last resort after the automatic attempts: send only the parts of one deck that still failed. */
+  const retryFailedParts = async (note: DocNotes) => {
+    if (note.failedChunks.length === 0 || extracting) return;
+    setExtracting(true);
+    setError(null);
+    setDocRun({ name: note.name, percent: 0, message: "Trying the missing parts again…" });
+    try {
+      const result = await readChunks(
+        note.failedChunks,
+        {
+          call: extractDocumentChunk,
+          onProgress: (p) => setDocRun({ name: note.name, percent: p.percent, message: p.message }),
+        },
+        { name: note.name, totalSlides: note.totalSlides, emptySlides: [], unit: note.unit },
+      );
+      await addDrafts(
+        result.initiatives.map((p) =>
+          draftFromSources(p, {
+            imagePaths: [],
+            fromImages: false,
+            doc: { id: note.docId, name: note.name, slides: p.sourceSlides ?? [] },
+            readSet: note.readSet,
+          }),
+        ),
+      );
+      setDocNotes((prev) =>
+        prev.map((n) =>
+          n.docId === note.docId
+            ? {
+                ...n,
+                drafts: n.drafts + result.initiatives.length,
+                unplaced: [...new Set([...n.unplaced, ...result.unplaced])],
+                failureSummary: result.failureSummary,
+                failedChunks: result.failedChunks,
+                stoppedReason: result.stoppedReason,
+              }
+            : n,
+        ),
       );
     } catch (e) {
       console.error(e);
-      setError(e instanceof Error ? e.message : "Could not read these images.");
+      setError(e instanceof Error ? e.message : "Could not read the missing parts.");
     } finally {
+      setDocRun(null);
       setExtracting(false);
     }
   };
@@ -459,14 +592,16 @@ function InitiativeBuilderPage() {
         <section className="mt-8 rounded-xl border border-border bg-card p-6 shadow-sm">
           <h2 className="text-lg font-bold">1 · Upload sheets</h2>
           <p className="mb-4 mt-1 text-sm text-muted-foreground">
-            Select the images that belong together: one sheet, several pages of one initiative, or a
-            single sheet listing several initiatives.
+            Tick the files that belong together: photos of a sheet, or a PowerPoint, PDF, Word or Excel
+            file, or a mix for the same initiatives. Everything ticked is read as one output; files you leave unticked
+            are not read.
           </p>
           <IntakeUploader
             uploads={uploads}
             selectedPaths={selectedPaths}
             uploading={uploading}
             onFiles={(files) => void handleFiles(files)}
+            onDocuments={handleDocuments}
             onToggle={(path) =>
               setSelectedPaths((prev) =>
                 prev.includes(path) ? prev.filter((p) => p !== path) : [...prev, path],
@@ -477,26 +612,42 @@ function InitiativeBuilderPage() {
           <div className="mt-5 flex flex-wrap items-center gap-3">
             <button
               type="button"
-              onClick={() => void extract()}
-              disabled={selectedPaths.length === 0 || extracting}
+              onClick={() => void readSelection()}
+              disabled={selectedUploads.length === 0 || extracting}
               className="inline-flex items-center gap-2 rounded-md bg-foreground px-4 py-2 text-sm font-bold text-background transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
             >
               {extracting ? (
                 <>
-                  <Loader2 size={14} className="animate-spin" /> Reading images…
+                  <Loader2 size={14} className="animate-spin" /> Reading…
                 </>
               ) : (
                 <>
-                  <Sparkles size={14} /> Read {selectedPaths.length || "no"} selected image
-                  {selectedPaths.length === 1 ? "" : "s"}
+                  <Sparkles size={14} /> Read {selectedUploads.length || "no"} selected file
+                  {selectedUploads.length === 1 ? "" : "s"}
                 </>
               )}
             </button>
             <span className="text-xs text-muted-foreground">
-              A sheet with several initiatives produces several drafts.
+              A file with several initiatives produces several drafts. If a photo and a document
+              describe the same initiative, they are joined into one draft.
             </span>
           </div>
+          {docRun && (
+            <IntakeProgress
+              fileName={docRun.name}
+              percent={docRun.percent}
+              message={docRun.message}
+            />
+          )}
           {error && <p className="mt-3 text-sm font-semibold text-destructive">{error}</p>}
+          {docNotes.length > 0 && !docRun && (
+            <DocumentReadNotes
+              notes={docNotes}
+              busy={extracting}
+              onRetry={(note) => void retryFailedParts(note)}
+              onDismiss={() => setDocNotes([])}
+            />
+          )}
         </section>
 
         {draftsQuery.isLoading && (
@@ -705,6 +856,100 @@ function InitiativeBuilderPage() {
           onConfirm={(confirmYear) => publishMut.mutate(confirmYear)}
         />
       </div>
+    </div>
+  );
+}
+
+interface DocNotes extends DeckNote {
+  /** Set when the deck was read together with other files. */
+  readSet?: ReadSet;
+}
+
+/** What each deck read did and did not use, so nothing is dropped silently. */
+function DocumentReadNotes({
+  notes,
+  busy,
+  onRetry,
+  onDismiss,
+}: {
+  notes: DocNotes[];
+  busy: boolean;
+  onRetry: (note: DocNotes) => void;
+  onDismiss: () => void;
+}) {
+  return (
+    <div className="mt-4 space-y-3">
+      {notes.map((note) => {
+        const unreadable = note.totalSlides === 0;
+        const failed = note.failedChunks.length > 0;
+        const problem = unreadable || failed || note.stoppedReason !== null;
+        return (
+          <div
+            key={note.docId}
+            className={`rounded-lg border p-4 text-sm ${problem ? "border-destructive/40 bg-destructive/5" : "border-border bg-muted/30"}`}
+          >
+            <div className="flex items-start justify-between gap-3">
+              <p className="font-semibold">
+                {unreadable
+                  ? `${note.name} could not be read.`
+                  : `${note.name}: ${note.drafts} initiative${note.drafts === 1 ? "" : "s"} read from ${note.totalSlides} ${unitPlural(note.unit, note.totalSlides)}.`}
+              </p>
+              <button
+                type="button"
+                onClick={onDismiss}
+                className="shrink-0 text-xs font-semibold text-muted-foreground underline"
+              >
+                Dismiss
+              </button>
+            </div>
+            {unreadable && (
+              <ul className="mt-1 list-disc space-y-0.5 pl-5">
+                {note.failureSummary.map((line) => (
+                  <li key={line}>{line}</li>
+                ))}
+              </ul>
+            )}
+            {note.skippedSlides.length > 0 && (
+              <p className="mt-2 text-muted-foreground">
+                No initiative content on {unitPlural(note.unit, note.skippedSlides.length)}{" "}
+                {note.skippedSlides.join(", ")}. Those were skipped.
+              </p>
+            )}
+            {note.unplaced.length > 0 && (
+              <div className="mt-2">
+                <p className="font-semibold">Text that could not be placed. Please check it:</p>
+                <ul className="mt-1 list-disc space-y-0.5 pl-5 text-muted-foreground">
+                  {note.unplaced.map((text) => (
+                    <li key={text}>{text}</li>
+                  ))}
+                </ul>
+              </div>
+            )}
+            {!unreadable && (failed || note.stoppedReason !== null) && (
+              <div className="mt-2">
+                <p className="font-semibold text-destructive">
+                  Some parts could not be read after several automatic attempts:
+                </p>
+                <ul className="mt-1 list-disc space-y-0.5 pl-5">
+                  {note.failureSummary.map((line) => (
+                    <li key={line}>{line}</li>
+                  ))}
+                </ul>
+                {failed && (
+                  <button
+                    type="button"
+                    onClick={() => onRetry(note)}
+                    disabled={busy}
+                    className="mt-2 rounded-md border border-border bg-background px-3 py-1.5 text-xs font-bold hover:bg-muted disabled:opacity-50"
+                  >
+                    Try the missing parts again
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
+        );
+      })}
     </div>
   );
 }

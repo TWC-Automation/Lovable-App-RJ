@@ -73,7 +73,9 @@ function RowTable({
             </td>
             <td className="px-2 py-2.5">
               <span className="flex justify-center">
-                <StatusIcon status={row.status} size={statusSize} />
+                {row.status === "none" ? null : (
+                  <StatusIcon status={row.status} size={statusSize} />
+                )}
               </span>
             </td>
           </tr>

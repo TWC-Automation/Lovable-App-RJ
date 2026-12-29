@@ -146,32 +146,69 @@ function errorStatus(e: unknown): number {
     (e as { status?: number; code?: number })?.status ?? (e as { code?: number })?.code;
   if (status === 429 || status === 8) return 429; // RESOURCE_EXHAUSTED
   if (status === 404) return 404;
+  if (isTimeout(e)) return 504;
   return 502;
+}
+
+/** True when a call was cut off by its time limit (the SDK aborts the request). */
+function isTimeout(e: unknown): boolean {
+  const name = (e as { name?: string })?.name ?? "";
+  const msg = String((e as { message?: string })?.message ?? e).toLowerCase();
+  return name === "AbortError" || /abort|timed out|timeout|deadline/.test(msg);
 }
 
 function errorResponse(scope: string, e: unknown): Response {
   console.error(`[ai:${scope}]`, e);
   const status = errorStatus(e);
-  return new Response(status === 429 ? "rate limited" : "AI request failed", { status });
+  const message =
+    status === 429 ? "rate limited" : status === 504 ? "AI request timed out" : "AI request failed";
+  return new Response(message, { status });
 }
 
 /** Text generation. Resolves to an OpenAI-shaped JSON Response. */
 export async function aiChat(
   ai: AiConfig,
-  body: { model: string; messages: ChatMessage[] },
+  body: {
+    model: string;
+    messages: ChatMessage[];
+    /** Per-attempt time limit; the request is cancelled and answered with 504 past it. */
+    timeoutMs?: number;
+    /** Ask for a JSON-only answer. */
+    json?: boolean;
+    /** Keep the model's reasoning short so simple extraction answers faster. */
+    lowThinking?: boolean;
+  },
 ): Promise<Response> {
   try {
     const { system, contents } = await toGemini(body.messages);
     const fallback = (["summary", "title", "intake"] as AiTask[])
       .map((t) => (ai.model(t) === body.model ? ai.fallback(t) : undefined))
       .find(Boolean);
-    const res = await withModelFallback(body.model, fallback, async (model) =>
-      (await genai()).models.generateContent({
-        model,
-        contents,
-        config: system ? { systemInstruction: system } : undefined,
-      }),
-    );
+    const res = await withModelFallback(body.model, fallback, async (model) => {
+      const base = {
+        ...(system ? { systemInstruction: system } : {}),
+        ...(body.timeoutMs ? { httpOptions: { timeout: body.timeoutMs } } : {}),
+        ...(body.json ? { responseMimeType: "application/json" } : {}),
+      };
+      const client = await genai();
+      if (!body.lowThinking) return client.models.generateContent({ model, contents, config: base });
+      const { ThinkingLevel } = await import("@google/genai");
+      try {
+        return await client.models.generateContent({
+          model,
+          contents,
+          config: { ...base, thinkingConfig: { thinkingLevel: ThinkingLevel.LOW } },
+        });
+      } catch (e) {
+        // A model that does not accept the thinking setting still answers without it.
+        const status = (e as { status?: number })?.status;
+        if (status === 400 && /thinking/i.test(String((e as Error)?.message ?? e))) {
+          console.warn(`[ai] ${model} rejected the thinking setting, retrying without it`);
+          return client.models.generateContent({ model, contents, config: base });
+        }
+        throw e;
+      }
+    });
     const text = res.text ?? "";
     return Response.json({ choices: [{ message: { content: text } }] });
   } catch (e) {

@@ -1,9 +1,9 @@
-import type { Status } from "@/components/status/StatusIcon";
+import type { RowStatus, Status } from "@/components/status/StatusIcon";
 import { ShieldPlus, Users, Handshake, TrendingUp, Heart, type LucideIcon } from "lucide-react";
 
 export interface MethodRow {
   id: string;
-  status: Status;
+  status: RowStatus;
   description: string;
   owner: string;
   timing: string;
@@ -21,7 +21,7 @@ export interface NextAction {
   description: string;
   owner: string;
   due: string;
-  status: Status;
+  status: RowStatus;
   /** When true, the timing text renders in red to flag a date at risk. */
   timingAlert?: boolean;
 }

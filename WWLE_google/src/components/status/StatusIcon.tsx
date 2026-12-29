@@ -2,6 +2,14 @@ import { cn } from "@/lib/utils";
 
 export type Status = "on_track" | "complete" | "at_risk" | "stopped";
 
+/**
+ * A Methods / Next Actions row can also have no status at all (shown blank). The overall
+ * initiative status always has one of the four real values.
+ */
+export type RowStatus = Status | "none";
+
+export const NO_STATUS_LABEL = "No status";
+
 export const STATUS_META: Record<Status, { label: string; description: string }> = {
   on_track: { label: "On Track", description: "Progressing as planned" },
   complete: { label: "Complete", description: "Initiative complete" },
@@ -87,6 +95,31 @@ export function StatusIcon({ status, size = 24, className, title }: Props) {
           />
         </>
       )}
+    </svg>
+  );
+}
+
+/** Picker button for "no status": a dashed, empty circle (the row stays blank on slides). */
+export function NoStatusIcon({ size = 24, className }: { size?: number; className?: string }) {
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      role="img"
+      aria-label={NO_STATUS_LABEL}
+      className={cn("inline-block shrink-0 text-muted-foreground", className)}
+    >
+      <title>{NO_STATUS_LABEL}</title>
+      <circle
+        cx="12"
+        cy="12"
+        r="9"
+        stroke="currentColor"
+        strokeWidth={2}
+        strokeDasharray="3 3"
+      />
     </svg>
   );
 }

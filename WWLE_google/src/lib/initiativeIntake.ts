@@ -3,7 +3,7 @@
  * Drafts live only in the browser until they are published as initiatives.
  */
 
-import type { Status } from "@/components/status/StatusIcon";
+import type { RowStatus } from "@/components/status/StatusIcon";
 import type { IntakeDraftPayload, IntakeField, IntakeRow } from "@/lib/initiative-intake-prompt";
 
 export interface DraftField {
@@ -19,7 +19,7 @@ export interface DraftRow {
   description: DraftField;
   owner: DraftField;
   timing: DraftField;
-  status: Status;
+  status: RowStatus;
   /** Planning-template columns. */
   controlItem: DraftField;
   supportingMembers: DraftField;
@@ -32,6 +32,10 @@ export interface IntakeDraft {
   /** Storage paths of the images this draft was read from. */
   sourcePaths: string[];
   sourceAttribution?: "exact" | "batch";
+  /** Set when the draft was read from a document (e.g. a PowerPoint) instead of photos. */
+  sourceDoc?: SourceDoc;
+  /** Set when photos and/or several files were read together; one tab per read. */
+  readSet?: ReadSet;
   title: DraftField;
   category: string;
   subgroup: string;
@@ -45,6 +49,21 @@ export interface IntakeDraft {
   pillarKpiSnip?: KpiSnip | null;
   methods: DraftRow[];
   nextActions: DraftRow[];
+}
+
+/** Files that were read together into one output. */
+export interface ReadSet {
+  id: string;
+  label: string;
+}
+
+/** The uploaded file a draft was read from. The file itself is not stored. */
+export interface SourceDoc {
+  /** Shared by every draft from the same upload; groups them into one tab. */
+  id: string;
+  name: string;
+  /** 1-based slide numbers the draft was read from. */
+  slides: number[];
 }
 
 export interface KpiSnip {
@@ -75,7 +94,7 @@ const toRow = (prefix: string, r: IntakeRow): DraftRow => ({
   description: toField(r.description),
   owner: toField(r.owner),
   timing: toField(r.timing),
-  status: r.status as Status,
+  status: r.status as RowStatus,
   controlItem: toField(r.controlItem),
   supportingMembers: toField(r.supportingMembers),
   // Signatures cannot be read reliably, so sign offs stay blank for hand signing.
@@ -116,6 +135,48 @@ export function draftFromPayload(payload: IntakeDraftPayload, sourcePaths: strin
     nextActions: payload.nextActions.map((r) => toRow("na", r)),
   };
 }
+
+/** Draft from a document read: no source pictures, but it remembers its file and slides. */
+export function draftFromDocumentPayload(
+  payload: IntakeDraftPayload,
+  doc: { id: string; name: string },
+): IntakeDraft {
+  return {
+    ...draftFromPayload({ ...payload, sourceImages: undefined, pillarKpiBox: null }, []),
+    sourceAttribution: undefined,
+    sourceDoc: { id: doc.id, name: doc.name, slides: payload.sourceSlides ?? [] },
+  };
+}
+
+/**
+ * Draft from a combined read. Photos give it source pictures (exact when the AI said which
+ * photos), a deck gives it its file and slides, and a read of several files puts all of its
+ * drafts in one tab.
+ */
+export function draftFromSources(
+  payload: IntakeDraftPayload,
+  opts: {
+    imagePaths: string[];
+    fromImages: boolean;
+    doc: { id: string; name: string; slides: number[] } | null;
+    readSet?: ReadSet;
+  },
+): IntakeDraft {
+  const base = opts.fromImages
+    ? draftFromPayload(payload, opts.imagePaths)
+    : {
+        ...draftFromPayload({ ...payload, sourceImages: undefined, pillarKpiBox: null }, []),
+        sourceAttribution: undefined,
+      };
+  return {
+    ...base,
+    ...(opts.doc ? { sourceDoc: opts.doc } : {}),
+    ...(opts.readSet ? { readSet: opts.readSet } : {}),
+  };
+}
+
+/** New id shared by all drafts of one document upload. */
+export const newDocumentId = (): string => nextId("doc");
 
 /**
  * A flag stays unresolved while its text is still present in the field and the

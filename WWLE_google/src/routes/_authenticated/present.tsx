@@ -85,7 +85,10 @@ function PresentPage() {
       } else if (e.key === "f" || e.key === "F") {
         document.documentElement.requestFullscreen?.();
       } else if (e.key === "Escape") {
-        document.exitFullscreen?.();
+        // Browsers already use Esc to leave fullscreen (and do not pass that keypress to the
+        // page). Outside fullscreen, Esc leaves the presenter and returns to the dashboard.
+        if (document.fullscreenElement) void document.exitFullscreen?.();
+        else void navigate({ to: "/" });
       } else if (e.key === "z" || e.key === "Z") {
         if (entry?.kind === "initiative" && entry.initiative.kpis[0]) {
           e.preventDefault();
