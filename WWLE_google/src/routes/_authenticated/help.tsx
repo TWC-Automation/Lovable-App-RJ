@@ -181,14 +181,14 @@ function HelpPage() {
             title="Methods rows"
             intro="Methods are the things you are actually doing this year. Each one is a row you can add, fill in or remove."
             steps={[
-              "Click Add row in the Methods heading to get a new, empty row at the bottom.",
+              "Click Add method in the Methods heading to get a new, empty row at the bottom.",
               "Type what is being done, then fill in control item, owner, timing and supporting team.",
-              "Pick a status for that row.",
+              "Pick a status for that row, or No status if it does not have one yet.",
               "Use the bin icon at the end of a row to remove it.",
             ]}
             note="Row numbers look after themselves — remove row 2 and the rest renumber straight away. Leave Sign Offs blank; those are signed on the printed sheet."
             demo={
-              <DemoFrame caption="Add row drops an empty row at the bottom; the numbers keep themselves in order.">
+              <DemoFrame caption="Add method drops an empty row at the bottom; the numbers keep themselves in order.">
                 <MethodsDemo />
               </DemoFrame>
             }
@@ -199,7 +199,7 @@ function HelpPage() {
             title="Next Actions rows"
             intro="Next Actions are the near-term steps for the coming quarter. They work exactly like Methods, with fewer columns."
             steps={[
-              "Click Add row in the Next Actions heading.",
+              "Click Add next action in the Next Actions section.",
               "Type what happens next.",
               "Add the owner and pick the timing date.",
               "Pick a status, and switch on Delayed if the date has slipped.",

@@ -56,8 +56,13 @@ function pickField(a: IntakeField, b: IntakeField, separator: string): IntakeFie
   const tb = b.text.trim();
   const uncertain = union(a.uncertain, b.uncertain);
   if (!ta) return { text: tb, uncertain };
-  if (!tb || ta === tb || ta.includes(tb)) return { text: ta, uncertain };
-  if (tb.includes(ta)) return { text: tb, uncertain };
+  if (!tb || ta === tb) return { text: ta, uncertain };
+  // Long prose that merely contains the other text can safely stand for both. Short values
+  // (names, dates) never get this shortcut: "Sam" inside "Samuel" may be two different people.
+  if (separator === "\n") {
+    if (ta.includes(tb)) return { text: ta, uncertain };
+    if (tb.includes(ta)) return { text: tb, uncertain };
+  }
   return { text: `${ta}${separator}${tb}`, uncertain: union(uncertain, [ta, tb]).slice(0, 40) };
 }
 
@@ -67,9 +72,15 @@ function mergeRows(a: IntakeRow[], b: IntakeRow[]): IntakeRow[] {
   return [...a, ...b.filter((row) => !inFirst.has(rowIdentity(row)))];
 }
 
-function mergeTwo(a: IntakeDraftPayload, b: IntakeDraftPayload): IntakeDraftPayload {
+export function mergeTwo(a: IntakeDraftPayload, b: IntakeDraftPayload): IntakeDraftPayload {
+  const sourceImages = [...new Set([...(a.sourceImages ?? []), ...(b.sourceImages ?? [])])].sort(
+    (x, y) => x - y,
+  );
   return {
     ...a,
+    ...(sourceImages.length > 0 ? { sourceImages } : {}),
+    // The KPI picture is cut from a photo, so keep whichever side has one.
+    pillarKpiBox: a.pillarKpiBox ?? b.pillarKpiBox,
     sourceSlides: [...new Set([...(a.sourceSlides ?? []), ...(b.sourceSlides ?? [])])].sort(
       (x, y) => x - y,
     ),

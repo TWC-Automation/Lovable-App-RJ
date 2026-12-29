@@ -73,7 +73,9 @@ export class DraftAutosave {
   async flush() {
     for (const timer of this.timers.values()) clearTimeout(timer);
     this.timers.clear();
-    await Promise.all([...this.dirty.keys()].map((key) => this.flushKey(key)));
+    // One at a time, in the order they were queued: the server numbers drafts by creation
+    // time, so saving new drafts in parallel could shuffle them.
+    for (const key of [...this.dirty.keys()]) await this.flushKey(key);
   }
   async discard(record: DraftRecord) {
     const key = record.draft.id;

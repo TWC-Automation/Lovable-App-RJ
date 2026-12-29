@@ -1,13 +1,17 @@
 import { useCallback, useRef, useState } from "react";
-import { ImagePlus, Loader2, Trash2 } from "lucide-react";
+import { FileText, ImagePlus, Loader2, Trash2 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { extensionFor } from "@/lib/intakeImages";
 import { DOCUMENT_ACCEPT, isSupportedDocument } from "@/lib/documentIntake/readDocument";
 
 export interface IntakeUpload {
+  /** Storage path for a photo; "doc:<id>" for a deck, which stays in this browser tab. */
   path: string;
   previewUrl: string;
   name: string;
+  kind?: "image" | "document";
+  docId?: string;
+  file?: File;
 }
 
 interface Props {
@@ -125,11 +129,18 @@ export function IntakeUploader({
                   className="block w-full"
                   title={isSelected ? "Deselect" : "Select for extraction"}
                 >
-                  <img src={u.previewUrl} alt={u.name} className="h-28 w-full object-cover" />
+                  {u.kind === "document" ? (
+                    <span className="flex h-28 w-full flex-col items-center justify-center gap-1.5 bg-muted/40 px-2 text-center">
+                      <FileText size={26} className="text-muted-foreground" />
+                      <span className="line-clamp-2 break-all text-[11px] font-semibold">{u.name}</span>
+                    </span>
+                  ) : (
+                    <img src={u.previewUrl} alt={u.name} className="h-28 w-full object-cover" />
+                  )}
                 </button>
                 <button
                   type="button"
-                  aria-label="Remove image"
+                  aria-label={u.kind === "document" ? "Remove file" : "Remove image"}
                   onClick={() => onRemove(u.path)}
                   className="absolute right-1 top-1 rounded bg-background/90 p-1 text-muted-foreground hover:text-destructive"
                 >

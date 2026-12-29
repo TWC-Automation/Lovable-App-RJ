@@ -143,6 +143,8 @@ export const Route = createFileRoute("/api/initiative-intake/extract")({
 
         const upstream = await aiChat(ai!, {
           model: ai!.model("intake"),
+          // Give up shortly before Hosting's 60 s cut-off so the browser gets a clean 504.
+          timeoutMs: DOCUMENT_AI_TIMEOUT_MS,
           messages: [
             {
               role: "user",

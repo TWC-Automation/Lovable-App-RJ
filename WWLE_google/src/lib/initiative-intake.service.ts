@@ -6,37 +6,15 @@
 import { idToken } from "@/integrations/firebase/client";
 import {
   documentChunkResponseSchema,
-  intakeResponseSchema,
   type DocumentChunkResponse,
-  type IntakeResponse,
 } from "@/lib/initiative-intake-prompt";
 import type { DocumentChunk } from "@/lib/documentIntake/chunking";
 import { ChunkError } from "@/lib/documentIntake/runner";
 
 const EXTRACT_URL = "/api/initiative-intake/extract";
 
-export async function extractInitiativesFromImages(imagePaths: string[]): Promise<IntakeResponse> {
-  const token = await idToken();
-  if (!token) throw new Error("Your session expired. Sign in again.");
-
-  const response = await fetch(EXTRACT_URL, {
-    method: "POST",
-    headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
-    body: JSON.stringify({ imagePaths }),
-  });
-  if (!response.ok) {
-    throw new Error((await response.text()) || "Could not read these images.");
-  }
-  const parsed = intakeResponseSchema.safeParse(await response.json());
-  if (!parsed.success) throw new Error("The AI response could not be read. Try again.");
-  return parsed.data;
-}
-
-/** Sends one part of a document to the server; the error says whether trying again can help. */
-export async function extractDocumentChunk(
-  chunk: DocumentChunk,
-  signal?: AbortSignal,
-): Promise<DocumentChunkResponse> {
+/** Posts one extraction request; the error says whether trying again can help. */
+async function postExtract(body: unknown, signal?: AbortSignal): Promise<DocumentChunkResponse> {
   const token = await idToken();
   if (!token) throw new ChunkError("Your session expired. Sign in again.", { fatal: true, retryable: false });
 
@@ -45,10 +23,7 @@ export async function extractDocumentChunk(
     response = await fetch(EXTRACT_URL, {
       method: "POST",
       headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
-      body: JSON.stringify({
-        documentText: chunk.text,
-        part: { index: chunk.index, total: chunk.total },
-      }),
+      body: JSON.stringify(body),
       signal,
     });
   } catch {
@@ -79,4 +54,17 @@ export async function extractDocumentChunk(
   const parsed = documentChunkResponseSchema.safeParse(json);
   if (!parsed.success) throw new ChunkError("The answer could not be read.", { retryable: true });
   return parsed.data;
+}
+
+/** Sends one part of a document to the server. */
+export function extractDocumentChunk(chunk: DocumentChunk, signal?: AbortSignal): Promise<DocumentChunkResponse> {
+  return postExtract(
+    { documentText: chunk.text, part: { index: chunk.index, total: chunk.total } },
+    signal,
+  );
+}
+
+/** Reads the given photos in one request (same endpoint as before, now with retry-friendly errors). */
+export function extractImagesChunk(imagePaths: string[], signal?: AbortSignal): Promise<DocumentChunkResponse> {
+  return postExtract({ imagePaths }, signal);
 }

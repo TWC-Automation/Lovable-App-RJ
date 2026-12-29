@@ -133,11 +133,13 @@ export interface DraftSourceGroup {
 }
 
 const groupKeyFor = (record: DraftRecord): string =>
-  record.sourcePaths.length > 0
-    ? record.sourcePaths.join("|")
-    : record.draft.sourceDoc
-      ? `doc:${record.draft.sourceDoc.id}`
-      : "manual";
+  record.draft.readSet
+    ? `set:${record.draft.readSet.id}`
+    : record.sourcePaths.length > 0
+      ? record.sourcePaths.join("|")
+      : record.draft.sourceDoc
+        ? `doc:${record.draft.sourceDoc.id}`
+        : "manual";
 
 const pillarLabel = (record: DraftRecord | undefined): string => {
   const id = record?.draft.category ?? "";
@@ -168,9 +170,11 @@ export function groupDraftsBySource(records: DraftRecord[]): DraftSourceGroup[] 
     const base =
       key === "manual"
         ? "Manual"
-        : key.startsWith("doc:")
-          ? (rows[0].draft.sourceDoc?.name.replace(/\.pptx$/i, "") ?? "Document")
-          : pillarLabel(rows[0]);
+        : key.startsWith("set:")
+          ? (rows[0].draft.readSet?.label ?? "Combined files")
+          : key.startsWith("doc:")
+            ? (rows[0].draft.sourceDoc?.name.replace(/\.pptx$/i, "") ?? "Document")
+            : pillarLabel(rows[0]);
     const count = (seen.get(base) ?? 0) + 1;
     seen.set(base, count);
     return {
