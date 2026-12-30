@@ -7,11 +7,6 @@ export function NextActionsDemo() {
   return (
     <div className="relative h-full">
       <DemoCard title="Next Actions">
-        <div className="mb-2 flex justify-end">
-          <DemoButton tone="outline">
-            <Plus size={10} /> Add row
-          </DemoButton>
-        </div>
         <div className="grid grid-cols-[12px_1fr_60px_78px_16px] items-center gap-2 text-[9px] font-bold uppercase tracking-wider text-muted-foreground">
           <span>#</span>
           <span>Description</span>
@@ -30,13 +25,18 @@ export function NextActionsDemo() {
           </span>
           <StatusIcon status="on_track" size={13} />
         </div>
+        <div className="mt-2 flex justify-start">
+          <DemoButton tone="outline">
+            <Plus size={10} /> Add row
+          </DemoButton>
+        </div>
         <p className="mt-3 text-[10px] text-muted-foreground">
           Same four things every time: what, who, when, how it is going.
         </p>
       </DemoCard>
 
-      <DemoCursor className="[--cx1:18%] [--cy1:82%] [--cx2:84%] [--cy2:14%] [--cx3:38%] [--cy3:50%]" />
-      <DemoClick className="right-4 top-[10%] [animation-delay:1.8s]" />
+      <DemoCursor className="[--cx1:80%] [--cy1:20%] [--cx2:14%] [--cy2:66%] [--cx3:38%] [--cy3:50%]" />
+      <DemoClick className="left-[10%] top-[62%] [animation-delay:1.8s]" />
     </div>
   );
 }

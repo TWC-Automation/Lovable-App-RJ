@@ -2,16 +2,11 @@ import { Plus, Trash2 } from "lucide-react";
 import { StatusIcon } from "@/components/status/StatusIcon";
 import { DemoButton, DemoCard, DemoClick, DemoCursor } from "./primitives";
 
-/** Add row puts an empty row at the bottom; rows renumber themselves. */
+/** Add row sits under the last row and adds an empty row there; rows renumber themselves. */
 export function MethodsDemo() {
   return (
     <div className="relative h-full">
       <DemoCard title="Methods">
-        <div className="mb-2 flex justify-end">
-          <DemoButton tone="outline">
-            <Plus size={10} /> Add row
-          </DemoButton>
-        </div>
         <div className="space-y-1 text-[11px]">
           {["Monthly plant safety walks", "Refresh the training deck"].map((text, i) => (
             <div key={text} className="flex items-center gap-2 border-b border-border pb-1">
@@ -32,13 +27,18 @@ export function MethodsDemo() {
             <Trash2 size={11} className="text-muted-foreground" />
           </div>
         </div>
+        <div className="mt-2 flex justify-start">
+          <DemoButton tone="outline">
+            <Plus size={10} /> Add row
+          </DemoButton>
+        </div>
         <p className="mt-2 text-[10px] text-muted-foreground">
           Fill in description, owner, timing and status. The bin icon removes a row.
         </p>
       </DemoCard>
 
-      <DemoCursor className="[--cx1:20%] [--cy1:80%] [--cx2:84%] [--cy2:14%] [--cx3:40%] [--cy3:56%]" />
-      <DemoClick className="right-4 top-[10%] [animation-delay:2s]" />
+      <DemoCursor className="[--cx1:80%] [--cy1:20%] [--cx2:14%] [--cy2:78%] [--cx3:40%] [--cy3:56%]" />
+      <DemoClick className="left-[10%] top-[74%] [animation-delay:2s]" />
     </div>
   );
 }

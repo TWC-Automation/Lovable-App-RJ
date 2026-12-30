@@ -100,10 +100,11 @@ function HelpPage() {
             steps={[
               "Open Home in the top menu to see every initiative, grouped by pillar.",
               "Use the search box to find yours by name, or click one of the status boxes to show only initiatives with that status.",
+              "To see only one person's initiatives, click their name under Leaders in the left-hand list. Click the name again to show everyone.",
               "Click an initiative tile to open its page.",
               "Press Edit at the top right when you are ready to make changes.",
             ]}
-            note="The tile shows who last updated it and when, so you can see if a colleague has already been in."
+            note="The number next to a leader's name is how many initiatives they lead. The tile shows who last updated it and when, so you can see if a colleague has already been in."
           />
 
           <HelpTopic
@@ -181,14 +182,15 @@ function HelpPage() {
             title="Methods rows"
             intro="Methods are the things you are actually doing this year. Each one is a row you can add, fill in or remove."
             steps={[
-              "Click Add method in the Methods heading to get a new, empty row at the bottom.",
+              "Click Add method, just below the last row, to get a new, empty row at the bottom.",
               "Type what is being done, then fill in control item, owner, timing and supporting team.",
               "Pick a status for that row, or No status if it does not have one yet.",
+              "To change the order, press Edit, then drag the grip beside the row number up or down and let go where you want it.",
               "Use the bin icon at the end of a row to remove it.",
             ]}
-            note="Row numbers look after themselves — remove row 2 and the rest renumber straight away. Leave Sign Offs blank; those are signed on the printed sheet."
+            note="Row numbers look after themselves — move or remove a row and the rest renumber straight away. To reorder with the keyboard, Tab to the grip, press Space, use the up and down arrow keys, then press Space again. Leave Sign Offs blank; those are signed on the printed sheet."
             demo={
-              <DemoFrame caption="Add method drops an empty row at the bottom; the numbers keep themselves in order.">
+              <DemoFrame caption="Add method sits under the last row and drops a new row right there; the numbers keep themselves in order.">
                 <MethodsDemo />
               </DemoFrame>
             }
@@ -199,10 +201,11 @@ function HelpPage() {
             title="Next Actions rows"
             intro="Next Actions are the near-term steps for the coming quarter. They work exactly like Methods, with fewer columns."
             steps={[
-              "Click Add next action in the Next Actions section.",
+              "Click Add next action, just below the last row.",
               "Type what happens next.",
               "Add the owner and pick the timing date.",
               "Pick a status, and switch on Delayed if the date has slipped.",
+              "To change the order, drag the grip beside the row number up or down. The numbers update by themselves.",
             ]}
             demo={
               <DemoFrame caption="Each Next Action needs four things: what, who, when and how it is going.">
@@ -216,7 +219,7 @@ function HelpPage() {
             title="Current Results bullets"
             intro="This is where you write what has actually been achieved. Each result is its own bullet, and a bullet can sit underneath another one."
             steps={[
-              "Click Add row in the Current Results heading to get a new bullet.",
+              "Click Add row, just below the last bullet, to get a new bullet.",
               "Type the result — keep it to one short sentence where you can.",
               "To tuck a bullet under the one above, click the right-arrow button or press Tab.",
               "To move it back out, click the left-arrow button or press Shift and Tab.",
