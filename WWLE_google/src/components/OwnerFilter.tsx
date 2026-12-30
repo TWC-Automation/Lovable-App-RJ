@@ -11,6 +11,7 @@ import {
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { cn } from "@/lib/utils";
 import type { Initiative } from "@/lib/initiatives/model";
+import { countLeaders } from "@/lib/leaders";
 
 type OwnerFilterProps = {
   initiatives: Initiative[];
@@ -22,15 +23,7 @@ type OwnerFilterProps = {
 export function OwnerFilter({ initiatives, value, onChange, filteredCount }: OwnerFilterProps) {
   const [open, setOpen] = useState(false);
 
-  const owners = useMemo(() => {
-    const counts = new Map<string, number>();
-    for (const i of initiatives) {
-      counts.set(i.leader, (counts.get(i.leader) ?? 0) + 1);
-    }
-    return [...counts.entries()]
-      .map(([name, count]) => ({ name, count }))
-      .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
-  }, [initiatives]);
+  const owners = useMemo(() => countLeaders(initiatives), [initiatives]);
 
   const isFiltered = value !== null;
 

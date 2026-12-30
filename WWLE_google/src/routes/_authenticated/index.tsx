@@ -1,4 +1,4 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, Link } from "@tanstack/react-router";
 import { AppHeader } from "@/components/AppHeader";
 import { StatusIcon, STATUS_META, type Status } from "@/components/status/StatusIcon";
 import { CATEGORIES } from "@/lib/initiatives/model";
@@ -7,6 +7,7 @@ import { HomeInitiativesView } from "@/components/home/HomeInitiativesView";
 import { OwnerFilter } from "@/components/OwnerFilter";
 import { useOwnerFilter } from "@/lib/useOwnerFilter";
 import { useStatusFilter } from "@/lib/use-status-filter";
+import { countLeaders, hasLeader } from "@/lib/leaders";
 
 import { useAppState, formatQuarter } from "@/lib/appState";
 import { cn } from "@/lib/utils";
@@ -14,7 +15,7 @@ import { HeroHeart } from "@/components/brand/hero-heart";
 import { useEffect, useRef, useState } from "react";
 import { useActiveSection } from "@/hooks/useActiveSection";
 import { useScrollProgress } from "@/hooks/useScrollProgress";
-import { X } from "lucide-react";
+import { ClipboardList, User, X } from "lucide-react";
 import {
   HOME_COLLAPSE_STORAGE_KEY,
   expandCollapsed,
@@ -79,8 +80,9 @@ function Index() {
     }
   };
   const ownerScoped = ownerFilter
-    ? allInitiatives.filter((i) => i.leader === ownerFilter)
+    ? allInitiatives.filter((i) => hasLeader(i, ownerFilter))
     : allInitiatives;
+  const leaderCounts = countLeaders(allInitiatives);
   // Counts stay tied to the owner-scoped set so they don't collapse to one box
   // while the user toggles between statuses.
   const counts: Record<Status, number> = { on_track: 0, complete: 0, at_risk: 0, stopped: 0 };
@@ -125,6 +127,15 @@ function Index() {
               onChange={setOwnerFilter}
               filteredCount={initiatives.length}
             />
+            {ownerFilter && (
+              <Link
+                to="/leader/$name"
+                params={{ name: ownerFilter }}
+                className="mt-3 inline-flex items-center gap-2 rounded-full border border-border bg-card px-4 py-2 text-sm font-semibold text-foreground shadow-sm transition hover:border-primary hover:text-primary"
+              >
+                <ClipboardList size={16} /> View {ownerFilter}'s report
+              </Link>
+            )}
           </div>
 
           <p className="kicker hero-brand-kicker mt-8">Click a status to filter</p>
@@ -230,6 +241,61 @@ function Index() {
                 );
               })}
             </nav>
+
+            {leaderCounts.length > 0 && (
+              <div className="mt-8">
+                <p className="kicker mb-3">Leaders</p>
+                <nav
+                  aria-label="Filter by leader"
+                  className="flex max-h-[40vh] flex-col gap-1 overflow-y-auto border-l border-border"
+                >
+                  {leaderCounts.map((l) => {
+                    const active = ownerFilter?.toLowerCase() === l.name.toLowerCase();
+                    return (
+                      <div
+                        key={l.name}
+                        className={cn(
+                          "-ml-px flex items-center border-l-2 text-sm transition hover:border-primary hover:text-foreground",
+                          active
+                            ? "border-primary font-bold text-foreground"
+                            : "border-transparent font-semibold text-muted-foreground",
+                        )}
+                      >
+                        <button
+                          type="button"
+                          aria-pressed={active}
+                          title={active ? `Show all initiatives` : `Show ${l.name}'s initiatives`}
+                          onClick={() => setOwnerFilter(active ? null : l.name)}
+                          className="flex min-w-0 flex-1 items-center justify-between gap-3 py-2 pl-4 pr-2 text-left"
+                        >
+                          <span className="flex min-w-0 items-center gap-2">
+                            <User size={16} className="shrink-0" />
+                            <span className="truncate">{l.name}</span>
+                          </span>
+                          <span
+                            className={cn(
+                              "rounded-full px-2 py-0.5 text-xs font-bold text-foreground",
+                              active ? "bg-primary/20" : "bg-muted",
+                            )}
+                          >
+                            {l.count}
+                          </span>
+                        </button>
+                        <Link
+                          to="/leader/$name"
+                          params={{ name: l.name }}
+                          title={`Open ${l.name}'s report`}
+                          aria-label={`Open ${l.name}'s report`}
+                          className="mr-1 rounded p-1.5 text-muted-foreground transition hover:bg-muted hover:text-primary"
+                        >
+                          <ClipboardList size={15} />
+                        </Link>
+                      </div>
+                    );
+                  })}
+                </nav>
+              </div>
+            )}
           </aside>
 
           <div ref={contentRef} className="min-w-0 space-y-12">

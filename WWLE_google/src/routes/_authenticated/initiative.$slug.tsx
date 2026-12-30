@@ -39,6 +39,8 @@ import {
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { RichTextField } from "@/components/editor/RichTextField";
 import { TimingField } from "@/components/editor/TimingField";
+import { SortableBody, SortableRow } from "@/components/editor/SortableRows";
+import { arrayMove } from "@dnd-kit/sortable";
 import { HelpHint } from "@/components/help/HelpHint";
 import type { HelpTopicId } from "@/lib/help/topics";
 
@@ -228,6 +230,8 @@ function EditorPage() {
           }
         : d,
     );
+  const moveMethod = (from: number, to: number) =>
+    setDraft((d) => (d ? { ...d, methods: arrayMove(d.methods, from, to) } : d));
   const removeMethod = (idx: number) =>
     setDraft((d) => (d ? { ...d, methods: d.methods.filter((_, i) => i !== idx) } : d));
 
@@ -259,6 +263,8 @@ function EditorPage() {
           }
         : d,
     );
+  const moveAction = (from: number, to: number) =>
+    setDraft((d) => (d ? { ...d, nextActions: arrayMove(d.nextActions, from, to) } : d));
   const removeAction = (idx: number) =>
     setDraft((d) => (d ? { ...d, nextActions: d.nextActions.filter((_, i) => i !== idx) } : d));
 
@@ -495,7 +501,7 @@ function EditorPage() {
               <table className="w-full min-w-[900px] table-fixed text-sm lg:min-w-0">
                 <thead>
                   <tr className="border-b border-border text-left text-xs uppercase tracking-wider text-muted-foreground">
-                    <th className="w-8 py-2">#</th>
+                    <th className={isEditing ? "w-14 py-2" : "w-8 py-2"}>#</th>
                     <th className="py-2">Description</th>
                     <th className="w-24 py-2">Control Item</th>
                     <th className="w-24 py-2">Owner</th>
@@ -508,94 +514,106 @@ function EditorPage() {
                     <th className="w-10 py-2" />
                   </tr>
                 </thead>
-                <tbody>
+                <SortableBody ids={v.methods.map((m) => m.id)} onMove={moveMethod}>
                   {v.methods.map((m, idx) => (
-                    <tr key={m.id} className="border-b border-border last:border-0">
-                      <td className="py-2 pr-2 align-top text-sm tabular-nums text-muted-foreground">
-                        {idx + 1}
-                      </td>
-                      <td className="min-w-0 py-2 pr-2 align-top">
-                        <RichTextField
-                          value={m.description}
-                          onChange={(v) => updateMethod(idx, { description: v })}
-                          placeholder="What is being done…"
-                          className="break-words [overflow-wrap:anywhere]"
-                          disabled={!isEditing}
-                        />
-                      </td>
-                      <td className="py-2 pr-2 align-top">
-                        <WrapCellInput
-                          value={m.controlItem ?? ""}
-                          onChange={(v) => updateMethod(idx, { controlItem: v })}
-                          placeholder="Control item"
-                          disabled={!isEditing}
-                        />
-                      </td>
-                      <td className="py-2 pr-2 align-top">
-                        <WrapCellInput
-                          value={m.owner}
-                          onChange={(v) => updateMethod(idx, { owner: v })}
-                          placeholder="Owner"
-                          disabled={!isEditing}
-                        />
-                      </td>
-                      <td className="py-2 pr-2 align-top">
-                        <TimingField
-                          value={m.timing}
-                          onChange={(v) => updateMethod(idx, { timing: v })}
-                          disabled={!isEditing}
-                          alert={m.timingAlert === true}
-                        />
-                      </td>
-                      <td className="py-2 pr-2 align-top">
-                        <WrapCellInput
-                          value={m.supportingMembers ?? ""}
-                          onChange={(v) => updateMethod(idx, { supportingMembers: v })}
-                          placeholder="Supporting team"
-                          disabled={!isEditing}
-                        />
-                      </td>
-                      <td className="py-2 pr-2 align-top">
-                        <WrapCellInput
-                          value={m.signOffs ?? ""}
-                          onChange={(v) => updateMethod(idx, { signOffs: v })}
-                          placeholder="Sign offs"
-                          disabled={!isEditing}
-                        />
-                      </td>
+                    <SortableRow
+                      key={m.id}
+                      id={m.id}
+                      enabled={isEditing}
+                      className="border-b border-border last:border-0"
+                    >
+                      {(handle) => (
+                        <>
+                          <td className="py-2 pr-2 align-top text-sm tabular-nums text-muted-foreground">
+                            <div className="flex items-start gap-0.5">
+                              {handle}
+                              <span className={handle ? "pt-0.5" : undefined}>{idx + 1}</span>
+                            </div>
+                          </td>
+                          <td className="min-w-0 py-2 pr-2 align-top">
+                            <RichTextField
+                              value={m.description}
+                              onChange={(v) => updateMethod(idx, { description: v })}
+                              placeholder="What is being done…"
+                              className="break-words [overflow-wrap:anywhere]"
+                              disabled={!isEditing}
+                            />
+                          </td>
+                          <td className="py-2 pr-2 align-top">
+                            <WrapCellInput
+                              value={m.controlItem ?? ""}
+                              onChange={(v) => updateMethod(idx, { controlItem: v })}
+                              placeholder="Control item"
+                              disabled={!isEditing}
+                            />
+                          </td>
+                          <td className="py-2 pr-2 align-top">
+                            <WrapCellInput
+                              value={m.owner}
+                              onChange={(v) => updateMethod(idx, { owner: v })}
+                              placeholder="Owner"
+                              disabled={!isEditing}
+                            />
+                          </td>
+                          <td className="py-2 pr-2 align-top">
+                            <TimingField
+                              value={m.timing}
+                              onChange={(v) => updateMethod(idx, { timing: v })}
+                              disabled={!isEditing}
+                              alert={m.timingAlert === true}
+                            />
+                          </td>
+                          <td className="py-2 pr-2 align-top">
+                            <WrapCellInput
+                              value={m.supportingMembers ?? ""}
+                              onChange={(v) => updateMethod(idx, { supportingMembers: v })}
+                              placeholder="Supporting team"
+                              disabled={!isEditing}
+                            />
+                          </td>
+                          <td className="py-2 pr-2 align-top">
+                            <WrapCellInput
+                              value={m.signOffs ?? ""}
+                              onChange={(v) => updateMethod(idx, { signOffs: v })}
+                              placeholder="Sign offs"
+                              disabled={!isEditing}
+                            />
+                          </td>
 
-                      {isEditing && (
-                        <td className="py-2 pr-2 text-center">
-                          <TimingAlertToggle
-                            active={m.timingAlert === true}
-                            onToggle={() =>
-                              updateMethod(idx, { timingAlert: !(m.timingAlert === true) })
-                            }
-                          />
-                        </td>
+                          {isEditing && (
+                            <td className="py-2 pr-2 text-center">
+                              <TimingAlertToggle
+                                active={m.timingAlert === true}
+                                onToggle={() =>
+                                  updateMethod(idx, { timingAlert: !(m.timingAlert === true) })
+                                }
+                              />
+                            </td>
+                          )}
+
+                          <td className="py-2 pr-2 align-top">
+                            <CompactStatus
+                              value={m.status}
+                              onChange={(s) => updateMethod(idx, { status: s })}
+                              disabled={!isEditing}
+                              grid
+                            />
+                          </td>
+                          <td className="py-2 text-right">
+                            {isEditing && (
+                              <button
+                                onClick={() => removeMethod(idx)}
+                                className="rounded p-1 text-muted-foreground hover:bg-muted hover:text-destructive"
+                              >
+                                <Trash2 size={14} />
+                              </button>
+                            )}
+                          </td>
+                        </>
                       )}
-
-                      <td className="py-2 pr-2 align-top">
-                        <CompactStatus
-                          value={m.status}
-                          onChange={(s) => updateMethod(idx, { status: s })}
-                          disabled={!isEditing}
-                          grid
-                        />
-                      </td>
-                      <td className="py-2 text-right">
-                        {isEditing && (
-                          <button
-                            onClick={() => removeMethod(idx)}
-                            className="rounded p-1 text-muted-foreground hover:bg-muted hover:text-destructive"
-                          >
-                            <Trash2 size={14} />
-                          </button>
-                        )}
-                      </td>
-                    </tr>
+                    </SortableRow>
                   ))}
-                </tbody>
+                </SortableBody>
               </table>
             </div>
           </SectionCard>
@@ -611,7 +629,7 @@ function EditorPage() {
               <table className="w-full min-w-[900px] table-fixed text-sm lg:min-w-0">
                 <thead>
                   <tr className="border-b border-border text-left text-xs uppercase tracking-wider text-muted-foreground">
-                    <th className="w-8 py-2">#</th>
+                    <th className={isEditing ? "w-14 py-2" : "w-8 py-2"}>#</th>
                     <th className="py-2">Description</th>
                     <th className="w-28 py-2">Owner</th>
                     <th className="w-32 py-2">Timing</th>
@@ -620,67 +638,79 @@ function EditorPage() {
                     <th className="w-10 py-2" />
                   </tr>
                 </thead>
-                <tbody>
+                <SortableBody ids={v.nextActions.map((n) => n.id)} onMove={moveAction}>
                   {v.nextActions.map((n, idx) => (
-                    <tr key={n.id} className="border-b border-border last:border-0">
-                      <td className="py-2 pr-2 align-top text-sm tabular-nums text-muted-foreground">
-                        {idx + 1}
-                      </td>
-                      <td className="min-w-0 py-2 pr-2">
-                        <RichTextField
-                          value={n.description}
-                          onChange={(v) => updateAction(idx, { description: v })}
-                          placeholder="What's next…"
-                          className="break-words [overflow-wrap:anywhere]"
-                          disabled={!isEditing}
-                        />
-                      </td>
-                      <td className="py-2 pr-2">
-                        <CellInput
-                          value={n.owner}
-                          onChange={(v) => updateAction(idx, { owner: v })}
-                          disabled={!isEditing}
-                        />
-                      </td>
-                      <td className="py-2 pr-2">
-                        <TimingField
-                          value={n.due}
-                          onChange={(v) => updateAction(idx, { due: v })}
-                          disabled={!isEditing}
-                          alert={n.timingAlert === true}
-                        />
-                      </td>
-                      {isEditing && (
-                        <td className="py-2 pr-2 text-center">
-                          <TimingAlertToggle
-                            active={n.timingAlert === true}
-                            onToggle={() =>
-                              updateAction(idx, { timingAlert: !(n.timingAlert === true) })
-                            }
-                          />
-                        </td>
-                      )}
+                    <SortableRow
+                      key={n.id}
+                      id={n.id}
+                      enabled={isEditing}
+                      className="border-b border-border last:border-0"
+                    >
+                      {(handle) => (
+                        <>
+                          <td className="py-2 pr-2 align-top text-sm tabular-nums text-muted-foreground">
+                            <div className="flex items-start gap-0.5">
+                              {handle}
+                              <span className={handle ? "pt-0.5" : undefined}>{idx + 1}</span>
+                            </div>
+                          </td>
+                          <td className="min-w-0 py-2 pr-2">
+                            <RichTextField
+                              value={n.description}
+                              onChange={(v) => updateAction(idx, { description: v })}
+                              placeholder="What's next…"
+                              className="break-words [overflow-wrap:anywhere]"
+                              disabled={!isEditing}
+                            />
+                          </td>
+                          <td className="py-2 pr-2">
+                            <CellInput
+                              value={n.owner}
+                              onChange={(v) => updateAction(idx, { owner: v })}
+                              disabled={!isEditing}
+                            />
+                          </td>
+                          <td className="py-2 pr-2">
+                            <TimingField
+                              value={n.due}
+                              onChange={(v) => updateAction(idx, { due: v })}
+                              disabled={!isEditing}
+                              alert={n.timingAlert === true}
+                            />
+                          </td>
+                          {isEditing && (
+                            <td className="py-2 pr-2 text-center">
+                              <TimingAlertToggle
+                                active={n.timingAlert === true}
+                                onToggle={() =>
+                                  updateAction(idx, { timingAlert: !(n.timingAlert === true) })
+                                }
+                              />
+                            </td>
+                          )}
 
-                      <td className="py-2 pr-2">
-                        <CompactStatus
-                          value={n.status ?? "on_track"}
-                          onChange={(s) => updateAction(idx, { status: s })}
-                          disabled={!isEditing}
-                        />
-                      </td>
-                      <td className="py-2 text-right">
-                        {isEditing && (
-                          <button
-                            onClick={() => removeAction(idx)}
-                            className="rounded p-1 text-muted-foreground hover:bg-muted hover:text-destructive"
-                          >
-                            <Trash2 size={14} />
-                          </button>
-                        )}
-                      </td>
-                    </tr>
+                          <td className="py-2 pr-2">
+                            <CompactStatus
+                              value={n.status ?? "on_track"}
+                              onChange={(s) => updateAction(idx, { status: s })}
+                              disabled={!isEditing}
+                            />
+                          </td>
+                          <td className="py-2 text-right">
+                            {isEditing && (
+                              <button
+                                onClick={() => removeAction(idx)}
+                                className="rounded p-1 text-muted-foreground hover:bg-muted hover:text-destructive"
+                              >
+                                <Trash2 size={14} />
+                              </button>
+                            )}
+                          </td>
+                        </>
+                      )}
+                    </SortableRow>
                   ))}
-                </tbody>
+                </SortableBody>
               </table>
             </div>
           </SectionCard>
@@ -896,16 +926,19 @@ function SectionCard({
           {helpTopic && <HelpHint topic={helpTopic} label={`How ${title} works`} />}
         </h2>
         {action}
+      </div>
+      <div className="rounded-lg border border-border bg-card p-4 shadow-card">
+        {children}
         {onAdd && (
           <button
+            type="button"
             onClick={onAdd}
-            className="flex items-center gap-1.5 rounded-md border border-border px-2.5 py-1 text-xs font-semibold text-foreground hover:bg-muted"
+            className="mt-3 flex items-center gap-1.5 rounded-md border border-border px-2.5 py-1 text-xs font-semibold text-foreground hover:bg-muted"
           >
             <Plus size={12} /> {addLabel}
           </button>
         )}
       </div>
-      <div className="rounded-lg border border-border bg-card p-4 shadow-card">{children}</div>
     </section>
   );
 }
