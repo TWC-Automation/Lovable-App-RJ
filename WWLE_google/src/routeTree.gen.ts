@@ -19,6 +19,7 @@ import { Route as ApiPresentationsRouteImport } from './routes/api/presentations
 import { Route as AuthenticatedAdminInitiativeBuilderRouteImport } from './routes/_authenticated/admin/initiative-builder'
 import { Route as AuthenticatedAdminUsersRouteImport } from './routes/_authenticated/admin/users'
 import { Route as AuthenticatedInitiativeSlugRouteImport } from './routes/_authenticated/initiative.$slug'
+import { Route as AuthenticatedLeaderNameRouteImport } from './routes/_authenticated/leader.$name'
 import { Route as ApiFilesSplatRouteImport } from './routes/api/files/$'
 import { Route as ApiInitiativeIntakeExtractRouteImport } from './routes/api/initiative-intake/extract'
 import { Route as ApiKpiStylizeRouteImport } from './routes/api/kpi/stylize'
@@ -75,6 +76,11 @@ const AuthenticatedInitiativeSlugRoute =
     path: '/initiative/$slug',
     getParentRoute: () => AuthenticatedRouteRoute,
   } as any)
+const AuthenticatedLeaderNameRoute = AuthenticatedLeaderNameRouteImport.update({
+  id: '/leader/$name',
+  path: '/leader/$name',
+  getParentRoute: () => AuthenticatedRouteRoute,
+} as any)
 const ApiFilesSplatRoute = ApiFilesSplatRouteImport.update({
   id: '/api/files/$',
   path: '/api/files/$',
@@ -107,6 +113,7 @@ export interface FileRoutesByFullPath {
   '/admin/initiative-builder': typeof AuthenticatedAdminInitiativeBuilderRoute
   '/admin/users': typeof AuthenticatedAdminUsersRoute
   '/initiative/$slug': typeof AuthenticatedInitiativeSlugRoute
+  '/leader/$name': typeof AuthenticatedLeaderNameRoute
   '/api/files/$': typeof ApiFilesSplatRoute
   '/api/initiative-intake/extract': typeof ApiInitiativeIntakeExtractRoute
   '/api/kpi/stylize': typeof ApiKpiStylizeRoute
@@ -122,6 +129,7 @@ export interface FileRoutesByTo {
   '/admin/initiative-builder': typeof AuthenticatedAdminInitiativeBuilderRoute
   '/admin/users': typeof AuthenticatedAdminUsersRoute
   '/initiative/$slug': typeof AuthenticatedInitiativeSlugRoute
+  '/leader/$name': typeof AuthenticatedLeaderNameRoute
   '/api/files/$': typeof ApiFilesSplatRoute
   '/api/initiative-intake/extract': typeof ApiInitiativeIntakeExtractRoute
   '/api/kpi/stylize': typeof ApiKpiStylizeRoute
@@ -139,6 +147,7 @@ export interface FileRoutesById {
   '/_authenticated/admin/initiative-builder': typeof AuthenticatedAdminInitiativeBuilderRoute
   '/_authenticated/admin/users': typeof AuthenticatedAdminUsersRoute
   '/_authenticated/initiative/$slug': typeof AuthenticatedInitiativeSlugRoute
+  '/_authenticated/leader/$name': typeof AuthenticatedLeaderNameRoute
   '/api/files/$': typeof ApiFilesSplatRoute
   '/api/initiative-intake/extract': typeof ApiInitiativeIntakeExtractRoute
   '/api/kpi/stylize': typeof ApiKpiStylizeRoute
@@ -156,6 +165,7 @@ export interface FileRouteTypes {
     | '/admin/initiative-builder'
     | '/admin/users'
     | '/initiative/$slug'
+    | '/leader/$name'
     | '/api/files/$'
     | '/api/initiative-intake/extract'
     | '/api/kpi/stylize'
@@ -171,6 +181,7 @@ export interface FileRouteTypes {
     | '/admin/initiative-builder'
     | '/admin/users'
     | '/initiative/$slug'
+    | '/leader/$name'
     | '/api/files/$'
     | '/api/initiative-intake/extract'
     | '/api/kpi/stylize'
@@ -187,6 +198,7 @@ export interface FileRouteTypes {
     | '/_authenticated/admin/initiative-builder'
     | '/_authenticated/admin/users'
     | '/_authenticated/initiative/$slug'
+    | '/_authenticated/leader/$name'
     | '/api/files/$'
     | '/api/initiative-intake/extract'
     | '/api/kpi/stylize'
@@ -276,6 +288,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedInitiativeSlugRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
+    '/_authenticated/leader/$name': {
+      id: '/_authenticated/leader/$name'
+      path: '/leader/$name'
+      fullPath: '/leader/$name'
+      preLoaderRoute: typeof AuthenticatedLeaderNameRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
     '/api/files/$': {
       id: '/api/files/$'
       path: '/api/files/$'
@@ -314,6 +333,7 @@ interface AuthenticatedRouteRouteChildren {
   AuthenticatedAdminInitiativeBuilderRoute: typeof AuthenticatedAdminInitiativeBuilderRoute
   AuthenticatedAdminUsersRoute: typeof AuthenticatedAdminUsersRoute
   AuthenticatedInitiativeSlugRoute: typeof AuthenticatedInitiativeSlugRoute
+  AuthenticatedLeaderNameRoute: typeof AuthenticatedLeaderNameRoute
 }
 
 const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
@@ -324,6 +344,7 @@ const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
     AuthenticatedAdminInitiativeBuilderRoute,
   AuthenticatedAdminUsersRoute: AuthenticatedAdminUsersRoute,
   AuthenticatedInitiativeSlugRoute: AuthenticatedInitiativeSlugRoute,
+  AuthenticatedLeaderNameRoute: AuthenticatedLeaderNameRoute,
 }
 
 const AuthenticatedRouteRouteWithChildren =

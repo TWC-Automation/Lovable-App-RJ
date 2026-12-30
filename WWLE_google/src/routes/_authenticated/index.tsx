@@ -1,4 +1,4 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, Link } from "@tanstack/react-router";
 import { AppHeader } from "@/components/AppHeader";
 import { StatusIcon, STATUS_META, type Status } from "@/components/status/StatusIcon";
 import { CATEGORIES } from "@/lib/initiatives/model";
@@ -15,7 +15,7 @@ import { HeroHeart } from "@/components/brand/hero-heart";
 import { useEffect, useRef, useState } from "react";
 import { useActiveSection } from "@/hooks/useActiveSection";
 import { useScrollProgress } from "@/hooks/useScrollProgress";
-import { User, X } from "lucide-react";
+import { ClipboardList, User, X } from "lucide-react";
 import {
   HOME_COLLAPSE_STORAGE_KEY,
   expandCollapsed,
@@ -127,6 +127,15 @@ function Index() {
               onChange={setOwnerFilter}
               filteredCount={initiatives.length}
             />
+            {ownerFilter && (
+              <Link
+                to="/leader/$name"
+                params={{ name: ownerFilter }}
+                className="mt-3 inline-flex items-center gap-2 rounded-full border border-border bg-card px-4 py-2 text-sm font-semibold text-foreground shadow-sm transition hover:border-primary hover:text-primary"
+              >
+                <ClipboardList size={16} /> View {ownerFilter}'s report
+              </Link>
+            )}
           </div>
 
           <p className="kicker hero-brand-kicker mt-8">Click a status to filter</p>
@@ -243,32 +252,45 @@ function Index() {
                   {leaderCounts.map((l) => {
                     const active = ownerFilter?.toLowerCase() === l.name.toLowerCase();
                     return (
-                      <button
+                      <div
                         key={l.name}
-                        type="button"
-                        aria-pressed={active}
-                        title={active ? `Show all initiatives` : `Show ${l.name}'s initiatives`}
-                        onClick={() => setOwnerFilter(active ? null : l.name)}
                         className={cn(
-                          "-ml-px flex items-center justify-between gap-3 border-l-2 px-4 py-2 text-left text-sm transition hover:border-primary hover:text-foreground",
+                          "-ml-px flex items-center border-l-2 text-sm transition hover:border-primary hover:text-foreground",
                           active
                             ? "border-primary font-bold text-foreground"
                             : "border-transparent font-semibold text-muted-foreground",
                         )}
                       >
-                        <span className="flex min-w-0 items-center gap-2">
-                          <User size={16} className="shrink-0" />
-                          <span className="truncate">{l.name}</span>
-                        </span>
-                        <span
-                          className={cn(
-                            "rounded-full px-2 py-0.5 text-xs font-bold text-foreground",
-                            active ? "bg-primary/20" : "bg-muted",
-                          )}
+                        <button
+                          type="button"
+                          aria-pressed={active}
+                          title={active ? `Show all initiatives` : `Show ${l.name}'s initiatives`}
+                          onClick={() => setOwnerFilter(active ? null : l.name)}
+                          className="flex min-w-0 flex-1 items-center justify-between gap-3 py-2 pl-4 pr-2 text-left"
                         >
-                          {l.count}
-                        </span>
-                      </button>
+                          <span className="flex min-w-0 items-center gap-2">
+                            <User size={16} className="shrink-0" />
+                            <span className="truncate">{l.name}</span>
+                          </span>
+                          <span
+                            className={cn(
+                              "rounded-full px-2 py-0.5 text-xs font-bold text-foreground",
+                              active ? "bg-primary/20" : "bg-muted",
+                            )}
+                          >
+                            {l.count}
+                          </span>
+                        </button>
+                        <Link
+                          to="/leader/$name"
+                          params={{ name: l.name }}
+                          title={`Open ${l.name}'s report`}
+                          aria-label={`Open ${l.name}'s report`}
+                          className="mr-1 rounded p-1.5 text-muted-foreground transition hover:bg-muted hover:text-primary"
+                        >
+                          <ClipboardList size={15} />
+                        </Link>
+                      </div>
                     );
                   })}
                 </nav>
