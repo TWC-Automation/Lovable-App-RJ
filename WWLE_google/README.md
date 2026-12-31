@@ -18,10 +18,15 @@ A quarterly initiatives tracker and presenter tool for Wonderful Pistachios & Al
 
 
 
+- **Add and reorder rows:** the add buttons (Add method, Add next action, Add row) sit directly under the last row, so a new row lands at the bottom. In Edit mode only, a grip beside the row number lets you drag Methods and Next Actions up or down; the `#` column renumbers by itself, and Save / Cancel keep or discard the new order. Current Results bullets are not draggable (they can be indented). Keyboard: Tab to the grip, Space, arrow keys, Space (`src/components/editor/SortableRows.tsx`, `@dnd-kit`).
+- **Leaders list:** the home page sidebar lists every initiative leader with the number of initiatives they lead; click a name to filter, click again to clear. Joint leaders (`AM / KW`, `AM, KW`, `AM & KW`) count for each person (`src/lib/leaders.ts`).
+- **Leader report (`/leader/$name`):** an at-a-glance page per leader: initiatives led with status totals, past due / upcoming / no-date rows, done and stopped counts, and rows they own in other initiatives ("Owner only"). Opened from the clipboard icon in the Leaders list or the "View [name]'s report" button. A row is past due when it has a real date before today and is not Complete or Stopped; month/day dates are read as the current year and free text such as "Q4" counts as no date (`src/lib/leaderReport.ts`, `src/routes/_authenticated/leader.$name.tsx`).
+- **Per-row "No status"** option, a separate **Next Actions** section, and a larger **Back to dashboard** button on the initiative page.
+
 - Section divider slides with brand imagery and quarter label (e.g. "Q2 2026").
 - Stable initiative codes per subgroup (SHW-O, SHW-C, OP, OC-O, OC-GB, OC-GNB, CI-O, CI-C, P) surfaced on tiles, detail pages, and slides.
 - Branded design system (WPA color tokens, logo variants, status iconography).
-- Mock in‑memory data store with a pub/sub hook API, ready to be swapped for Lovable Cloud persistence.
+- Data persists in Firebase Realtime Database under `/wwle/...` (the original mock store and Lovable Cloud notes are historical).
 
 ## Tech Stack
 
@@ -35,22 +40,20 @@ A quarterly initiatives tracker and presenter tool for Wonderful Pistachios & Al
 ## Project Tracking & Status
 
 ### Current Phase
-Prototyping — UI and presenter flow are functional against mock seed data. No backend persistence yet.
+Live on Google Cloud: Dev (https://dev-wwle-initiatives.web.app) and Prod (https://wwle-initiatives.web.app). Data is stored in Realtime Database, sign-in is Microsoft SSO, and all signed-in users can edit.
 
 ### Recent Updates
-- Added stable per‑subgroup initiative codes (`code` + `codeNumber`) and surfaced them on dashboard tiles, detail kicker, and presenter slides.
-- Renamed dashboard H1 to "WPA WW L1 Initiatives Update" and enlarged the hero/detail green kickers (`.kicker-lg`).
-- Section divider slides: restored the divider background image, fixed the white panel clipping the bottom‑right artwork, and shrank the "Safety, Health & Wellness" title so it fits on one line.
-- Reverted the divider title styling to its prior look (black title at 96px with the green quarter tagline beneath) after a round of iteration.
-- Removed per‑category tagline copy from dashboard section headers; kept the green section header only.
+- Leader report page and Leaders list in the home sidebar, with counts and click-to-filter.
+- Drag-to-reorder for Methods and Next Actions (Edit mode only); add buttons moved under the last row. Help page and demos updated.
+- Initiative Builder reads PowerPoint, PDF (typed, scanned and mixed), Word and Excel files as well as photos, and merges the same method from a photo and a deck into one row.
+- Per-row "No status", separate Next Actions section, bigger Back to dashboard button.
+- Backend moved from Lovable/Supabase to Firebase Hosting + a 2nd-gen Cloud Function (`wwle_initiatives_app`).
 
 ### Next Steps / Roadmap
-- Wire data to Lovable Cloud (Postgres + Auth) and replace `src/lib/mock/store.ts` with real queries/mutations.
-- Owner authentication and per‑initiative edit permissions.
-- Inline editing of methods, next actions, KPIs, and current results from the detail page.
-- PPTX / PDF export from the presenter view.
-- Audit log of updates (who changed what, when).
-- Quarter switcher and historical snapshots.
+- Decide how "pillar leader" differs from "initiative owner" (only an initiative leader and a per-row owner are stored today).
+- Type last names (instead of initials) into leader/owner fields so the Leaders list and reports read as names; names are matched exactly.
+- Optional: store a year with dates so the report can tell last year's dates apart.
+- Unit tests for `leaders.ts` and `leaderReport.ts`.
 
 ## Getting Started
 
@@ -132,6 +135,8 @@ Each pillar gets one executive scorecard slide in Present mode and the PDF expor
 - **Pillar KPI snip:** the AI also returns `pillarKpiBox` (0–1 fractions of a source photo). It is saved on the draft as `pillarKpiSnip`; admins can adjust, draw or remove it on the draft card. Draft template exports crop it in the browser (`src/lib/kpi-snip.ts`) and embed it in the Pillar KPIs box of the PDF and Excel files. Live-initiative templates stay text-only.
 
 `/admin/initiative-builder` turns photographed planning sheets into new initiatives.
+
+- **Document intake:** besides photos, the Builder reads PowerPoint, PDF (typed, scanned, or with pictures), Word and Excel files (`src/lib/documentIntake/`: one reader per file type, `chunking.ts` splits long files so each AI call stays under the 60 s Hosting limit, `merge.ts` / `combine.ts` merge the same initiative or method across files into one row). Photos and files can be mixed for one output. The Supabase / "AI Gateway" wording below is historical: the extract call now runs in the Cloud Function with a Gemini key from Secret Manager.
 
 - Upload PNG/JPG/WebP photos into the private `initiative-intake` storage bucket
   (admin-only RLS on `storage.objects`). Select the images that belong together —
